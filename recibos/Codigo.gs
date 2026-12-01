@@ -512,6 +512,15 @@ function liquidarEmpleado_(e, ctx) {
     if (iv === pv) vars.DIAS_ANTES_INGRESO = Math.min(e.ingreso.d - 1, vars.DIAS_MES);
   }
 
+  // Modalidad de contratación: el número del principio ("710 - RÉGIMEN DE ...") queda en MODALIDAD.
+  // RIFL = 1 si es la modalidad 710 (Régimen de Incentivo para la Formalización Laboral, Ley 27.802).
+  const modalidad = String(e.modalidad || '');
+  const codMod = modalidad.match(/^\s*(\d+)/);
+  vars.MODALIDAD = codMod ? Number(codMod[1]) : 0;
+  const modNorm = normalizarNombre_(modalidad);
+  vars.RIFL = vars.MODALIDAD === 710 || modNorm.indexOf('FORMALIZACION_LABORAL') >= 0 || modNorm.indexOf('27_802') >= 0 ? 1 : 0;
+
+  // Las columnas que se agreguen a Empleados pisan estos valores (por ejemplo, una columna RIFL).
   Object.keys(e.vars || {}).forEach(function (k) { vars[k] = e.vars[k]; });
 
   const nov = ctx.novedades.porLegajo[claveCodigo_(e.legajo)];
@@ -1326,19 +1335,19 @@ function prepararPlanilla() {
   }, creadas);
 
   crearHoja_(ss, HOJA.EMPLEADOS, ['Legajo', 'Apellido y nombre', 'CUIL', 'Fecha de ingreso', 'Fecha reconocida',
-    'Categoría laboral', 'Sección', 'Modalidad de contratación', 'Horas semanales', 'Obra social', 'Grupo', 'Sueldo pactado', 'Activo', 'RIFL'], [
+    'Categoría laboral', 'Sección', 'Modalidad de contratación', 'Horas semanales', 'Obra social', 'Grupo', 'Sueldo pactado', 'Activo'], [
     [1, 'EMPLEADO DE EJEMPLO UNO', '20-00000000-1', new Date(2022, 2, 1), '', 'CAT3-CE2-ZINT', 'SALÓN',
-      'A tiempo parcial: Indeterminado /permanente', 24, 'OSUTHGRA', 'CONVENIO', '', 'SI', 'NO'],
+      'A tiempo parcial: Indeterminado /permanente', 24, 'OSUTHGRA', 'CONVENIO', '', 'SI'],
     [2, 'EMPLEADA DE EJEMPLO DOS', '27-00000000-2', new Date(2019, 10, 21), '', 'CAT6-CE2-ZINT', 'COCINA',
-      'A tiempo parcial: Indeterminado /permanente', 24, 'OSUTHGRA', 'CONVENIO', '', 'SI', 'NO'],
+      'A tiempo parcial: Indeterminado /permanente', 24, 'OSUTHGRA', 'CONVENIO', '', 'SI'],
   ], function (sh) {
     sh.setColumnWidth(2, 240);
     sh.setColumnWidth(8, 260);
     sh.getRange('D2:E').setNumberFormat('dd/mm/yyyy');
     sh.getRange('L2:L').setNumberFormat('#,##0.00');
-    validacion_(sh.getRange('M2:N'), ['SI', 'NO']);
-    sh.getRange('N1').setNote('SI si está en el Régimen de Incentivo para la Formalización Laboral (Ley 27.802): ' +
-      'las contribuciones 5010 a 5040 usan los porcentajes reducidos. Podés agregar más columnas: cada una es una variable para las fórmulas.');
+    validacion_(sh.getRange('M2:M'), ['SI', 'NO']);
+    sh.getRange('H1').setNote('Si empieza con el código de la modalidad (ej. "710 - RÉGIMEN DE INCENTIVO PARA LA FORMALIZACIÓN ' +
+      'LABORAL - LEY 27.802"), las fórmulas lo usan: MODALIDAD = 710 y RIFL = 1 (contribuciones 5010 a 5040 reducidas).');
     sh.getRange('K1').setNote('CONVENIO para los del CCT. Otro grupo (por ejemplo SOCIO) para los que se liquidan distinto: ' +
       'en Conceptos, la columna "Aplica a" dice a qué grupos corresponde cada concepto.');
     sh.getRange('L1').setNote('Solo para quienes no cobran por escala (por ejemplo, el socio administrador).');
@@ -1475,7 +1484,8 @@ function crearAyuda_(ss, creadas) {
     ['REM_ASIGNADA: lo que figura en ese casillero del recibo (el básico prorrateado) · SUELDO_PACTADO: de la hoja Empleados'],
     ['ANTIGUEDAD: porcentaje según la hoja Antigüedad · ANIOS: años cumplidos al fin del mes'],
     ['DIAS_ANTES_INGRESO: si ingresó en el mes liquidado, los días anteriores al ingreso (ingreso el 13 → 12)'],
-    ['Cada columna que agregues a Empleados (ej. RIFL): SI = 1, NO o vacío = 0, o el número que tenga.'],
+    ['MODALIDAD: el número con que empieza la Modalidad de contratación (ej. 710) · RIFL: 1 si la modalidad es 710 (Ley 27.802), si no 0'],
+    ['Cada columna que agregues a Empleados: SI = 1, NO o vacío = 0, o el número que tenga.'],
     ['Todos los nombres de la hoja Parámetros (JORNADA, DIAS_MES, DETRACCION, ART_FIJO, SCVO, y los que agregues).'],
     ['Cada columna de Novedades: el título en mayúsculas, sin tildes y con _ (ej. "Días ART" → DIAS_ART). En Pierde presentismo, SI = 1.'],
   ];

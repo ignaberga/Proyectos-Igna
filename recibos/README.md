@@ -59,8 +59,9 @@ Todo el programa está en un solo archivo: [`Codigo.gs`](Codigo.gs).
 - Ingreso dentro del mes: el sueldo se paga por los días desde el ingreso
   (ingreso el 13 → 18 días de 30), y presentismo, complemento y antigüedad
   acompañan. Sale solo de la fecha de ingreso (variable `DIAS_ANTES_INGRESO`).
-- Régimen de Incentivo para la Formalización Laboral (Ley 27.802): columna
-  **RIFL** en Empleados (SI/NO). Con SI, las contribuciones 5010 a 5040 van al
+- Régimen de Incentivo para la Formalización Laboral (Ley 27.802): se detecta
+  solo si la **Modalidad de contratación** empieza con `710` (o dice "Formalización
+  Laboral"). En ese caso, las contribuciones 5010 a 5040 van al
   1,31% / 3% / 0,57% / 0,12% en vez de 10,77% / 1,59% / 4,70% / 0,94%.
 - Cualquier columna que se agregue a Empleados se puede usar en las fórmulas
   (SI = 1, NO o vacío = 0).
