@@ -43,6 +43,29 @@ Apps Script, cola de pendientes para cargar sin señal y link de instalación
   no deja cargar gastos en reales.
 - Claves de `localStorage` con prefijo `viaje_`.
 
+## `recibos/` — Recibos de sueldo (Apps Script en Google Sheets)
+
+Un solo archivo `Codigo.gs` que Ignacio pega en Extensiones → Apps Script de
+una planilla. Menú "Recibos": Preparar planilla (crea las hojas que falten con
+ejemplos; nunca pisa hojas existentes), Calcular liquidación, Generar recibos
+en PDF, Agregar empleados a Novedades, Limpiar novedades (pide confirmación).
+
+- Modelo: empresa gastronómica, UTHGRA CCT 389/04. Jornada completa 48 hs;
+  todo se prorratea por horas semanales del empleado.
+- Las hojas se leen por el **título** de las columnas (normalizado: mayúsculas,
+  sin tildes, `_`), no por posición.
+- Cada concepto: Monto = Base × Cantidad × Porcentaje, con fórmulas de texto
+  (`compilarFormula_`): números con coma, `%`, variables, `[código]`, SI/MIN/
+  MAX/REDONDEAR/ABS con `;`. Cada columna de Novedades es una variable.
+- El motor (`liquidar_`) no toca la planilla, para poder probarlo en Node.
+  Se probó contra los 21 recibos de noviembre 2026 de la empresa modelo: igual
+  al centavo. **Esos datos reales (nombres, CUIL) no van al repositorio.**
+- PDF: el diálogo muestra los recibos en HTML, los pasa a imagen con
+  html2canvas + jsPDF (cdnjs) y manda el PDF a `guardarPdf` para guardarlo en
+  Drive. Sandbox sin cdnjs: probar sirviendo las librerías de npm con
+  `page.route`.
+- Segunda etapa pendiente: aguinaldo, vacaciones e historial de meses.
+
 ## Reglas firmes
 
 - **La dirección `/exec` del Apps Script nunca va en el repositorio** (ni
