@@ -29,7 +29,7 @@ Todo el programa está en un solo archivo: [`Codigo.gs`](Codigo.gs).
 |---|---|---|
 | **Empresa** | Razón social, CUIT, domicilio, mes a liquidar, fecha de pago, último depósito de aportes, observaciones | Todos los meses (mes, fecha de pago y depósito) |
 | **Parámetros** | Jornada completa (48 hs), detracción, ART fija, seguro de vida obligatorio | Cuando cambian |
-| **Escalas** | Básico y remuneración asignada de **jornada completa** por categoría | Con cada paritaria |
+| **Escalas** | Básico de **jornada completa** por categoría | Con cada paritaria |
 | **Antigüedad** | Escala de años → porcentaje (CCT 389/04) | Casi nunca |
 | **Empleados** | Legajo, CUIL, ingreso, categoría, horas semanales, grupo, etc. | Altas y bajas |
 | **Conceptos** | Cómo se calcula cada concepto del recibo | Cuando haga falta un concepto nuevo |

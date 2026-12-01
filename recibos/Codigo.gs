@@ -472,7 +472,10 @@ function liquidarEmpleado_(e, ctx) {
   vars.BASICO_JORNADA = vars.BASICO * horas / vars.JORNADA;
   vars.VALOR_DIA = vars.BASICO_JORNADA / vars.DIAS_MES;
   vars.SUELDO_PACTADO = e.sueldoPactado || 0;
-  const remAsignada = esc && esc.remAsignada ? esc.remAsignada * horas / vars.JORNADA : (e.sueldoPactado || 0);
+  // Lo que figura en el casillero REM. ASIGNADA: el básico prorrateado (o el sueldo pactado si no tiene escala).
+  // Si la hoja Escalas tiene una columna "Rem. asignada jornada completa" con valor, se usa esa.
+  const remAsignada = esc && esc.remAsignada ? esc.remAsignada * horas / vars.JORNADA
+    : (esc && esc.basico ? vars.BASICO_JORNADA : (e.sueldoPactado || 0));
   vars.REM_ASIGNADA = remAsignada;
 
   const desde = e.reconocida || e.ingreso;
@@ -1276,13 +1279,13 @@ function prepararPlanilla() {
     sh.getRange('B2:B').setNumberFormat('#,##0.00');
   }, creadas);
 
-  crearHoja_(ss, HOJA.ESCALAS, ['Categoría laboral', 'Calificación profesional', 'Básico jornada completa', 'Rem. asignada jornada completa'], [
-    ['CAT3-CE2-ZINT', 'CATEGORÍA 3', 1240704, 1060527],
-    ['CAT5-CE2-ZINT', 'CATEGORÍA 5', 1343264, 1148133],
-    ['CAT6-CE2-ZINT', 'CATEGORÍA 6', 1444562, 1234715],
+  crearHoja_(ss, HOJA.ESCALAS, ['Categoría laboral', 'Calificación profesional', 'Básico jornada completa'], [
+    ['CAT3-CE2-ZINT', 'CATEGORÍA 3', 1240704],
+    ['CAT5-CE2-ZINT', 'CATEGORÍA 5', 1343264],
+    ['CAT6-CE2-ZINT', 'CATEGORÍA 6', 1444562],
   ], function (sh) {
-    sh.setColumnWidths(1, 4, 190);
-    sh.getRange('C2:D').setNumberFormat('#,##0.00');
+    sh.setColumnWidths(1, 3, 190);
+    sh.getRange('C2:C').setNumberFormat('#,##0.00');
     sh.getRange('A1').setNote('Valores mensuales de jornada completa (48 hs). Son de ejemplo: actualizalos con la escala vigente.');
   }, creadas);
 
@@ -1438,7 +1441,7 @@ function crearAyuda_(ss, creadas) {
     ['REM: total remunerativo · NO_REM: total no remunerativo (con redondeo) · DESCUENTOS · BRUTO · NETO'],
     ['HORAS: horas semanales del empleado · BASICO: básico de jornada completa de su categoría (hoja Escalas)'],
     ['BASICO_JORNADA: BASICO × HORAS / JORNADA · VALOR_DIA: BASICO_JORNADA / DIAS_MES'],
-    ['REM_ASIGNADA: rem. asignada de la escala prorrateada por horas · SUELDO_PACTADO: de la hoja Empleados'],
+    ['REM_ASIGNADA: lo que figura en ese casillero del recibo (el básico prorrateado) · SUELDO_PACTADO: de la hoja Empleados'],
     ['ANTIGUEDAD: porcentaje según la hoja Antigüedad · ANIOS: años cumplidos al fin del mes'],
     ['Todos los nombres de la hoja Parámetros (JORNADA, DIAS_MES, DETRACCION, ART_FIJO, SCVO, y los que agregues).'],
     ['Cada columna de Novedades: el título en mayúsculas, sin tildes y con _ (ej. "Días ART" → DIAS_ART). En Pierde presentismo, SI = 1.'],
