@@ -244,8 +244,24 @@ function leerDatos_() {
     return { desde: numeroCelda_(f.DESDE_ANOS), pct: porcentajeCelda_(f.PORCENTAJE) };
   });
 
-  const empleados = leerTabla_(HOJA.EMPLEADOS).filas.map(function (f) {
+  const tablaEmp = leerTabla_(HOJA.EMPLEADOS);
+  const columnasFijasEmp = ['LEGAJO', 'APELLIDO_Y_NOMBRE', 'CUIL', 'FECHA_DE_INGRESO', 'FECHA_RECONOCIDA', 'CATEGORIA_LABORAL',
+    'SECCION', 'MODALIDAD_DE_CONTRATACION', 'HORAS_SEMANALES', 'OBRA_SOCIAL', 'GRUPO', 'SUELDO_PACTADO', 'ACTIVO'];
+  const columnasExtraEmp = tablaEmp.encabezados.filter(function (h) { return h && columnasFijasEmp.indexOf(h) < 0; });
+  const empleados = tablaEmp.filas.map(function (f) {
+    // Las columnas que se agreguen a Empleados (por ejemplo RIFL) son variables para las fórmulas:
+    // SI = 1, NO o vacío = 0, o el número que tengan.
+    const extra = {};
+    columnasExtraEmp.forEach(function (c) {
+      const v = f[c];
+      if (v === '' || v === null || v === undefined) extra[c] = 0;
+      else if (typeof v === 'number') extra[c] = v;
+      else if (typeof v === 'boolean') extra[c] = v ? 1 : 0;
+      else if (esSi_(v, null) !== null) extra[c] = esSi_(v, false) ? 1 : 0;
+      else { const n = numeroCelda_(v); if (n !== null && !isNaN(n)) extra[c] = n; }
+    });
     return {
+      vars: extra,
       fila: f._fila,
       legajo: String(f.LEGAJO === undefined ? '' : f.LEGAJO).trim(),
       nombre: String(f.APELLIDO_Y_NOMBRE || '').trim(),
@@ -484,6 +500,19 @@ function liquidarEmpleado_(e, ctx) {
   ctx.antig.forEach(function (a) { if (anios >= a.desde) pctAntig = a.pct; });
   vars.ANIOS = anios;
   vars.ANTIGUEDAD = pctAntig;
+
+  // Ingreso dentro del mes liquidado: días que no corresponden (mes de 30 días).
+  // Ej.: ingreso el 13 → 12 días antes del ingreso → cobra 18.
+  const fp = ctx.finPeriodo;
+  vars.DIAS_ANTES_INGRESO = 0;
+  if (e.ingreso) {
+    const iv = e.ingreso.y * 12 + e.ingreso.m;
+    const pv = fp.y * 12 + fp.m;
+    if (iv > pv) throw new Error('la fecha de ingreso (' + formatoFecha_(e.ingreso) + ') es posterior al mes que se liquida.');
+    if (iv === pv) vars.DIAS_ANTES_INGRESO = Math.min(e.ingreso.d - 1, vars.DIAS_MES);
+  }
+
+  Object.keys(e.vars || {}).forEach(function (k) { vars[k] = e.vars[k]; });
 
   const nov = ctx.novedades.porLegajo[claveCodigo_(e.legajo)];
   ctx.novedades.columnas.forEach(function (c) { vars[c] = nov ? (nov.vars[c] || 0) : 0; });
@@ -1297,17 +1326,19 @@ function prepararPlanilla() {
   }, creadas);
 
   crearHoja_(ss, HOJA.EMPLEADOS, ['Legajo', 'Apellido y nombre', 'CUIL', 'Fecha de ingreso', 'Fecha reconocida',
-    'Categoría laboral', 'Sección', 'Modalidad de contratación', 'Horas semanales', 'Obra social', 'Grupo', 'Sueldo pactado', 'Activo'], [
+    'Categoría laboral', 'Sección', 'Modalidad de contratación', 'Horas semanales', 'Obra social', 'Grupo', 'Sueldo pactado', 'Activo', 'RIFL'], [
     [1, 'EMPLEADO DE EJEMPLO UNO', '20-00000000-1', new Date(2022, 2, 1), '', 'CAT3-CE2-ZINT', 'SALÓN',
-      'A tiempo parcial: Indeterminado /permanente', 24, 'OSUTHGRA', 'CONVENIO', '', 'SI'],
+      'A tiempo parcial: Indeterminado /permanente', 24, 'OSUTHGRA', 'CONVENIO', '', 'SI', 'NO'],
     [2, 'EMPLEADA DE EJEMPLO DOS', '27-00000000-2', new Date(2019, 10, 21), '', 'CAT6-CE2-ZINT', 'COCINA',
-      'A tiempo parcial: Indeterminado /permanente', 24, 'OSUTHGRA', 'CONVENIO', '', 'SI'],
+      'A tiempo parcial: Indeterminado /permanente', 24, 'OSUTHGRA', 'CONVENIO', '', 'SI', 'NO'],
   ], function (sh) {
     sh.setColumnWidth(2, 240);
     sh.setColumnWidth(8, 260);
     sh.getRange('D2:E').setNumberFormat('dd/mm/yyyy');
     sh.getRange('L2:L').setNumberFormat('#,##0.00');
-    validacion_(sh.getRange('M2:M'), ['SI', 'NO']);
+    validacion_(sh.getRange('M2:N'), ['SI', 'NO']);
+    sh.getRange('N1').setNote('SI si está en el Régimen de Incentivo para la Formalización Laboral (Ley 27.802): ' +
+      'las contribuciones 5010 a 5040 usan los porcentajes reducidos. Podés agregar más columnas: cada una es una variable para las fórmulas.');
     sh.getRange('K1').setNote('CONVENIO para los del CCT. Otro grupo (por ejemplo SOCIO) para los que se liquidan distinto: ' +
       'en Conceptos, la columna "Aplica a" dice a qué grupos corresponde cada concepto.');
     sh.getRange('L1').setNote('Solo para quienes no cobran por escala (por ejemplo, el socio administrador).');
@@ -1380,7 +1411,7 @@ function conceptosEjemplo_() {
   const difOs = function (pct, codigo) { return 'REDONDEAR(REM * JORNADA / HORAS * ' + pct + '; 2) - [' + codigo + ']'; };
   // Código, Descripción, Tipo, Aplica a, Cantidad, Porcentaje, Base, Unidad, Mostrar, Rubro, Activo
   return [
-    ['2010', 'SUELDO', 'Remunerativo', 'CONVENIO', 'DIAS_MES - DIAS_DE_LICENCIA - DIAS_ART - AUSENCIAS', '', 'VALOR_DIA', 'D', 'SI', '', 'SI'],
+    ['2010', 'SUELDO', 'Remunerativo', 'CONVENIO', 'DIAS_MES - DIAS_ANTES_INGRESO - DIAS_DE_LICENCIA - DIAS_ART - AUSENCIAS', '', 'VALOR_DIA', 'D', 'SI', '', 'SI'],
     ['2008', 'LICENCIA POR NACIMIENTO', 'Remunerativo', 'CONVENIO', 'DIAS_DE_LICENCIA', '', 'VALOR_DIA', 'D', 'SI', '', 'SI'],
     ['2020', 'ANTIGUEDAD', 'Remunerativo', 'CONVENIO', '', 'ANTIGUEDAD', SUELDO, '', 'SI', '', 'SI'],
     ['2050', 'PRESENTISMO', 'Remunerativo', 'CONVENIO', '', 'SI(PIERDE_PRESENTISMO; 0; 10%)', SUELDO, '', 'SI', '', 'SI'],
@@ -1395,10 +1426,10 @@ function conceptosEjemplo_() {
     ['4180', 'OBRA SOCIAL - DIFERENCIAL JORNADA PARCIAL', 'Descuento', 'CONVENIO', '', '3%', 'REM * (JORNADA / HORAS - 1)', '', 'NO', 'Obra social', 'SI'],
     ['4266', 'SEGURO DE VIDA', 'Descuento', 'CONVENIO', '', '1%', 'REM', '', 'SI', 'Costo sindical', 'SI'],
     ['4326', 'CUOTA SINDICAL UTHGRA', 'Descuento', 'CONVENIO', '', '2,5%', 'REM', '', 'SI', 'Costo sindical', 'SI'],
-    ['5010', 'CONTRIBUCION JUBILACION', 'Contribución', 'CONVENIO', '', '10,77%', SIPA, '', 'SI', 'Seguridad social', 'SI'],
-    ['5020', 'CONTRIBUCION LEY 19032', 'Contribución', 'CONVENIO', '', '1,59%', SIPA, '', 'SI', 'INSSJP', 'SI'],
-    ['5030', 'CONTRIB ASIGN FAMILIARES', 'Contribución', 'CONVENIO', '', '4,70%', SIPA, '', 'SI', 'Seguridad social', 'SI'],
-    ['5040', 'CONTRIBUCION FONDO DE EMPLEO', 'Contribución', 'CONVENIO', '', '0,94%', SIPA, '', 'SI', 'Seguridad social', 'SI'],
+    ['5010', 'CONTRIBUCION JUBILACION', 'Contribución', 'CONVENIO', '', 'SI(RIFL; 1,31%; 10,77%)', SIPA, '', 'SI', 'Seguridad social', 'SI'],
+    ['5020', 'CONTRIBUCION LEY 19032', 'Contribución', 'CONVENIO', '', 'SI(RIFL; 3%; 1,59%)', SIPA, '', 'SI', 'INSSJP', 'SI'],
+    ['5030', 'CONTRIB ASIGN FAMILIARES', 'Contribución', 'CONVENIO', '', 'SI(RIFL; 0,57%; 4,70%)', SIPA, '', 'SI', 'Seguridad social', 'SI'],
+    ['5040', 'CONTRIBUCION FONDO DE EMPLEO', 'Contribución', 'CONVENIO', '', 'SI(RIFL; 0,12%; 0,94%)', SIPA, '', 'SI', 'Seguridad social', 'SI'],
     ['5050', 'CONTRIBUCION OBRA SOCIAL', 'Contribución', 'CONVENIO', '', '5,10%', 'REM', '', 'SI', 'Obra social', 'SI'],
     ['5150', 'CONTRIBUCION ANSSAL', 'Contribución', 'CONVENIO', '', '0,90%', 'REM', '', 'SI', 'Seguridad social', 'SI'],
     ['5170', 'CONTRIBUCION ADICIONAL OS 1/2 JORNADA', 'Contribución', 'CONVENIO', '', '', difOs('5,10%', '5050'), '', 'NO', 'Obra social', 'SI'],
@@ -1443,6 +1474,8 @@ function crearAyuda_(ss, creadas) {
     ['BASICO_JORNADA: BASICO × HORAS / JORNADA · VALOR_DIA: BASICO_JORNADA / DIAS_MES'],
     ['REM_ASIGNADA: lo que figura en ese casillero del recibo (el básico prorrateado) · SUELDO_PACTADO: de la hoja Empleados'],
     ['ANTIGUEDAD: porcentaje según la hoja Antigüedad · ANIOS: años cumplidos al fin del mes'],
+    ['DIAS_ANTES_INGRESO: si ingresó en el mes liquidado, los días anteriores al ingreso (ingreso el 13 → 12)'],
+    ['Cada columna que agregues a Empleados (ej. RIFL): SI = 1, NO o vacío = 0, o el número que tenga.'],
     ['Todos los nombres de la hoja Parámetros (JORNADA, DIAS_MES, DETRACCION, ART_FIJO, SCVO, y los que agregues).'],
     ['Cada columna de Novedades: el título en mayúsculas, sin tildes y con _ (ej. "Días ART" → DIAS_ART). En Pierde presentismo, SI = 1.'],
   ];

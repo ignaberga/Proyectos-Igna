@@ -56,7 +56,9 @@ en PDF, Agregar empleados a Novedades, Limpiar novedades (pide confirmación).
   sin tildes, `_`), no por posición.
 - Cada concepto: Monto = Base × Cantidad × Porcentaje, con fórmulas de texto
   (`compilarFormula_`): números con coma, `%`, variables, `[código]`, SI/MIN/
-  MAX/REDONDEAR/ABS con `;`. Cada columna de Novedades es una variable.
+  MAX/REDONDEAR/ABS con `;`. Cada columna de Novedades es una variable, y
+  también cada columna extra de Empleados (ej. `RIFL`, Ley 27.802: contribuciones
+  5010–5040 reducidas). `DIAS_ANTES_INGRESO` prorratea el sueldo del mes de ingreso.
 - El motor (`liquidar_`) no toca la planilla, para poder probarlo en Node.
   Se probó contra los 21 recibos de noviembre 2026 de la empresa modelo: igual
   al centavo. **Esos datos reales (nombres, CUIL) no van al repositorio.**

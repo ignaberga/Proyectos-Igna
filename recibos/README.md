@@ -56,10 +56,19 @@ Todo el programa está en un solo archivo: [`Codigo.gs`](Codigo.gs).
   (48 / horas − 1). La contribución adicional (5,10% y 0,90%) se calcula sobre
   la jornada completa menos la contribución común.
 - Detracción de la base de contribuciones: `DETRACCION × horas / 48`.
+- Ingreso dentro del mes: el sueldo se paga por los días desde el ingreso
+  (ingreso el 13 → 18 días de 30), y presentismo, complemento y antigüedad
+  acompañan. Sale solo de la fecha de ingreso (variable `DIAS_ANTES_INGRESO`).
+- Régimen de Incentivo para la Formalización Laboral (Ley 27.802): columna
+  **RIFL** en Empleados (SI/NO). Con SI, las contribuciones 5010 a 5040 van al
+  1,31% / 3% / 0,57% / 0,12% en vez de 10,77% / 1,59% / 4,70% / 0,94%.
+- Cualquier columna que se agregue a Empleados se puede usar en las fórmulas
+  (SI = 1, NO o vacío = 0).
 - El neto se redondea al peso con el concepto 9999 REDONDEO (no remunerativo).
 
 Con estas reglas se reprodujeron al centavo los 21 recibos de noviembre 2026
-de la empresa que se usó de modelo.
+de la empresa que se usó de modelo, y los netos de otra empresa con un
+empleado en el RIFL.
 
 ## Actualizar el programa
 
