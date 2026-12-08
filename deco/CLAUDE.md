@@ -266,7 +266,9 @@ tanda y Apps Script sin actualizar. Si se agrega algo, sumarle su prueba.
   script, pero escondido en la planilla). **Eligió A.** La columna va al
   final para que en la planilla ya creada se agregue sola a la derecha. Los
   productos de antes quedan con 1 unidad y el mismo costo. Las ventas ya
-  cargadas mantienen su costo congelado (3A). No suma stock.
+  cargadas mantienen su costo congelado (3A). No suma stock. Publicado el
+  mismo día con el OK de Ignacio; el Apps Script nuevo lo pega él a mano
+  (Nueva versión, no Nueva implementación).
 
 ## Ideas para más adelante (no ahora)
 
