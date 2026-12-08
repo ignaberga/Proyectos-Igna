@@ -241,6 +241,9 @@ algo, sumarle su prueba.
     Rotura, Muestra, Corrección de conteo).
   - Historial: además de los filtros pedidos (familia, canal, producto, forma
     de pago) se agregó proveedor.
+  - 8/12/2026: publicada con el OK de Ignacio (solo la carpeta `deco/`, en
+    la rama de GitHub Pages). Ignacio creó la planilla y pasó la dirección
+    `/exec`; los links de Igna B e Igna P se armaron por el chat.
 
 ## Ideas para más adelante (no ahora)
 
