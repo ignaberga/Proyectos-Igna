@@ -43,6 +43,16 @@ Apps Script, cola de pendientes para cargar sin señal y link de instalación
   no deja cargar gastos en reales.
 - Claves de `localStorage` con prefijo `viaje_`.
 
+## `deco/` — Deco Igna's (diciembre 2026)
+
+App de gestión del emprendimiento de muebles de decoración de Igna B e
+Igna P: ventas, gastos, productos con su costo, stock y estado de resultados
+del mes (con costo de lo vendido). Mismo esquema que La Emilia (un solo
+`index.html`, planilla de Google vía Apps Script, cola de pendientes, link de
+instalación `#vincular=<exec>&quien=IgnaB`). Claves de `localStorage` con
+prefijo `deco_`. **Todo el contexto, las reglas y el historial de decisiones
+están en [`deco/CLAUDE.md`](deco/CLAUDE.md): leerlo antes de tocar algo.**
+
 ## Reglas firmes
 
 - **La dirección `/exec` del Apps Script nunca va en el repositorio** (ni
