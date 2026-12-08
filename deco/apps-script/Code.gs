@@ -38,7 +38,9 @@
 
 // Sube cuando cambia la forma de los datos. La app avisa si el
 // Apps Script de la planilla quedo viejo.
-const VERSION = 1;
+// 2: Productos suma "Unidades por tanda" (el costo de los componentes es
+//    lo gastado en la tanda y el costo por unidad = total / unidades).
+const VERSION = 2;
 
 const HOJA_CONFIG = "Config";
 const LISTAS = ["familias_produccion", "familias_mes", "proveedores", "canales", "formas_pago"];
@@ -59,7 +61,8 @@ const PRODUCTO_INICIAL = {
     { nombre: "Mano de obra", monto: 0 },
     { nombre: "Envío", monto: 0 }
   ],
-  rev: "0"
+  rev: "0",
+  unidades: 1
 };
 
 // Cada tabla: hoja y columnas [titulo en la planilla, campo en la app, clase].
@@ -122,7 +125,9 @@ const TABLAS = {
       ["Precio de venta", "precio", "plata"],
       ["Costo por unidad", "costo", "plata"],
       ["Componentes", "componentes", "json"],
-      ["Rev", "rev", "texto"]
+      ["Rev", "rev", "texto"],
+      // Va al final: en una hoja de la version 1 se agrega sola a la derecha.
+      ["Unidades por tanda", "unidades", "numero"]
     ]
   }
 };

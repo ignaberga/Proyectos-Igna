@@ -45,11 +45,23 @@ const red = {
   caida: false,          // sin señal: no llega nada
   demoraGet: 0,          // planilla lenta (ms)
   demoraPost: 0,
-  respuesta: "normal",   // "rota" ({}), "vacia" (todo vacío) o "normal"
+  respuesta: "normal",   // "rota" ({}), "vacia" (todo vacío), "v1" (Apps Script sin actualizar) o "normal"
   perderPost: 0,         // cuántas respuestas de envío se pierden (la planilla sí guarda)
   gets: 0,
   posts: 0
 };
+
+// Lo que contesta un Apps Script de la versión 1: sin "Unidades por tanda".
+function comoV1(d) {
+  const c = JSON.parse(JSON.stringify(d));
+  c.version = 1;
+  c.productos = (c.productos || []).map(p => {
+    const sin = Object.assign({}, p);
+    Reflect.deleteProperty(sin, "unidades");
+    return sin;
+  });
+  return c;
+}
 
 async function conectar(context) {
   await context.route("https://script.google.com/**", async route => {
@@ -60,11 +72,13 @@ async function conectar(context) {
     if (esPost) {
       red.posts++;
       resp = planilla.post(req.postData() || "");
+      if (red.respuesta === "v1" && resp.datos) resp.datos = comoV1(resp.datos);
     } else {
       red.gets++;
       resp = planilla.get({ action: new URL(req.url()).searchParams.get("action") });
       if (red.respuesta === "rota") resp = {};
-      if (red.respuesta === "vacia") resp = { ok: true, version: 1, ventas: [], gastos: [], stock: [], productos: [], listas: {} };
+      if (red.respuesta === "vacia") resp = { ok: true, version: 2, ventas: [], gastos: [], stock: [], productos: [], listas: {} };
+      if (red.respuesta === "v1") resp = comoV1(resp);
     }
     // La respuesta se arma en el momento (como la planilla) y llega tarde.
     const demora = esPost ? red.demoraPost : red.demoraGet;
@@ -144,20 +158,35 @@ async function captura(page, nombre) {
   ok(!(await pa.$eval(".costo-detalle", e => e.classList.contains("open"))), "el detalle del costo arranca escondido");
   await pa.click('.prod-card .edit-btn');
   await pa.click("#actEdit");
+  ok(await pa.$eval("#pUnidades", e => e.value) === "1", "las unidades por tanda vienen en 1");
   await pa.fill("#pPrecio", "120000");
   const montos = await pa.$$("#compList .cm");
-  await montos[0].fill("30000");
-  await montos[1].fill("35000");
-  await montos[2].fill("10000");
-  ok((await texto(pa, "#prodSum")).includes("$75.000") && (await texto(pa, "#prodSum")).includes("$45.000"), "el formulario calcula costo $75.000 y ganancia $45.000");
+  await montos[0].fill("300000");
+  await montos[1].fill("350000");
+  await montos[2].fill("100000");
+  ok((await texto(pa, "#prodSum")).includes("$750.000"), "con 1 unidad, el costo por unidad es todo lo de la tanda ($750.000)");
+  await pa.fill("#pUnidades", "");
+  await pa.click("#prodSave");
+  ok(await pa.$eval("#prodErr", e => e.style.display === "block" && e.textContent.includes("cuántas unidades")), "sin unidades no deja guardar");
+  await pa.click("#pUnidades");
+  ok(await pa.$eval("#prodErr", e => e.style.display === "none"), "al tocar el formulario se va el mensaje de error");
+  await pa.keyboard.type("10,5");
+  ok(await pa.$eval("#pUnidades", e => e.value) === "105", "las unidades son enteras (no aceptan coma)");
+  await pa.fill("#pUnidades", "10");
+  const resumen = await texto(pa, "#prodSum");
+  ok(resumen.includes("$750.000") && resumen.includes("÷ 10 unidades") && resumen.includes("$75.000") && resumen.includes("$45.000"),
+    "el formulario calcula: tanda $750.000 ÷ 10 = costo $75.000 y ganancia $45.000");
   await captura(pa, "02-producto-form");
   await pa.click("#prodSave");
   const nums = await pa.$$eval(".prod-card .prod-nums .v", els => els.map(e => e.textContent));
   ok(nums[1] === "$120.000" && nums[2] === "$45.000", "la tarjeta muestra precio $120.000 y ganancia $45.000");
   await pa.click(".ver-costo");
-  ok(await pa.$eval(".costo-detalle", e => e.classList.contains("open") && e.textContent.includes("Chapa") && e.textContent.includes("$75.000")), "«Ver costo» abre los componentes");
+  const detalle = await pa.$eval(".costo-detalle", e => e.classList.contains("open") ? e.textContent : "");
+  ok(detalle.includes("Chapa") && detalle.includes("$300.000") && detalle.includes("Total de la tanda") && detalle.includes("$750.000") && detalle.includes("÷ 10 unidades") && detalle.includes("$75.000"),
+    "«Ver costo» muestra lo gastado en la tanda, ÷ 10 unidades y el costo por unidad");
   await esperarSync(pa);
-  ok(hoja("Productos")[0]["Costo por unidad"] === 75000 && hoja("Productos").length === 1, "la planilla tiene el costo (sin duplicar el producto)");
+  ok(hoja("Productos")[0]["Costo por unidad"] === 75000 && hoja("Productos")[0]["Unidades por tanda"] === 10 && hoja("Productos").length === 1,
+    "la planilla tiene el costo y las unidades (sin duplicar el producto)");
 
   // ===== 3. Llegaron unidades =====
   console.log("\n3. Ingreso de producción");
@@ -233,7 +262,8 @@ async function captura(page, nombre) {
   await pestaña(pa, "productos");
   await pa.click(".prod-card .edit-btn");
   await pa.click("#actEdit");
-  await (await pa.$$("#compList .cm"))[0].fill("40000");
+  ok(await pa.$eval("#pUnidades", e => e.value) === "10", "al editar, las unidades vuelven cargadas");
+  await (await pa.$$("#compList .cm"))[0].fill("400000");
   await pa.click("#prodSave");
   await pestaña(pa, "resultados");
   ok((await texto(pa, "#erCard")).includes("-$150.000"), "el costo de lo vendido sigue en $150.000");
@@ -470,6 +500,32 @@ async function captura(page, nombre) {
   await C.page.click('#whoOverlay [data-who="Igna P"]');
   ok(await C.page.evaluate(() => localStorage.getItem("deco_persona")) === "Igna P", "y lo recuerda");
 
+  // ===== 19. Apps Script sin actualizar =====
+  console.log("\n19. Apps Script de la planilla sin actualizar (versión 1)");
+  red.respuesta = "v1";
+  await pa.evaluate(() => leerPlanilla());
+  await pa.waitForFunction(() => leyendo === 0);
+  ok((await texto(pa, "#syncBanner")).includes("Falta actualizar el Apps Script"), "avisa que falta actualizar el Apps Script");
+  red.demoraGet = 3000;
+  await pa.reload();
+  ok((await texto(pa, "#syncBanner")).includes("Falta actualizar el Apps Script"), "el aviso sigue al volver a abrir (antes de leer la planilla)");
+  red.demoraGet = 0;
+  await pa.waitForFunction(() => leyendo === 0, null, { timeout: 8000 });
+  await pestaña(pa, "productos");
+  await pa.click(".prod-card .edit-btn");
+  await pa.click("#actEdit");
+  ok(await pa.$eval("#pUnidades", e => e.value) === "1", "sin la columna nueva, las unidades se toman como 1");
+  await pa.fill("#pUnidades", "4");
+  await pa.click("#prodSave");
+  ok(await pa.$eval("#prodErr", e => e.style.display === "block" && e.textContent.includes("actualizar el Apps Script")), "no deja guardar más de 1 unidad por tanda y explica por qué");
+  ok(await pa.$eval("#prodOverlay", e => e.classList.contains("open")), "y el formulario queda abierto");
+  await pa.click("#prodCancel");
+  red.respuesta = "normal";
+  await pa.evaluate(() => leerPlanilla());
+  await pa.waitForFunction(() => leyendo === 0);
+  ok(!(await pa.$eval("#syncBanner", e => e.classList.contains("show"))), "con el Apps Script nuevo se va el aviso");
+  ok(await pa.evaluate(() => DATA.productos[0].unidades) === 10, "y vuelven las 10 unidades de la planilla");
+
   // ===== Cierre =====
   const errores = pa.errores.concat(pb.errores, C.page.errores);
   ok(errores.length === 0, "sin errores de JavaScript" + (errores.length ? ": " + errores.join(" | ") : ""));
@@ -481,6 +537,8 @@ async function captura(page, nombre) {
     await pestaña(pa, "productos");
     await esperarSync(pa);
     await captura(pa, "03-productos");
+    await pa.click(".ver-costo");
+    await captura(pa, "03b-ver-costo");
     await pestaña(pa, "inicio");
     await captura(pa, "10-inicio");
   }

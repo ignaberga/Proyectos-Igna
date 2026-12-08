@@ -77,7 +77,7 @@ en el navegador: por eso todas las claves llevan el prefijo `deco_`.
 | Ventas | ID, Fecha, Producto, Cantidad, Precio unitario, Total, Costo unitario, Costo total, Canal, Forma de cobro, Cargó, Nota, ProductoID, Rev |
 | Gastos | ID, Fecha, Familia, Clase, Proveedor, Monto, Forma de pago, Gastó, Cargó, Nota, Rev |
 | Stock | ID, Fecha, Tipo, Producto, Cantidad, Motivo, Cargó, ProductoID, Rev |
-| Productos | ID, Nombre, Precio de venta, Costo por unidad, Componentes (JSON), Rev |
+| Productos | ID, Nombre, Precio de venta, Costo por unidad, Componentes (JSON), Rev, Unidades por tanda |
 | Config | Lista, Valor |
 
 En la app, cada cosa es un objeto con estos campos:
@@ -88,7 +88,11 @@ En la app, cada cosa es un objeto con estos campos:
   monto, formaPago, socio (quién gastó), cargo, nota, rev`
 - stock: `id, fecha, clase ("Producción" | "Ajuste"), productoId, producto,
   cantidad (+ entra / − sale), motivo, cargo, rev`
-- producto: `id, nombre, precio, costo, componentes [{nombre, monto}], rev`
+- producto: `id, nombre, precio, costo, componentes [{nombre, monto}], rev,
+  unidades`. `monto` de cada componente es **lo gastado en toda la tanda** y
+  `unidades` es cuántas salen de esa tanda; `costo` = suma de los montos ÷
+  `unidades` (lo calcula la app al guardar). `unidades` vacío o 0 (productos
+  de antes) cuenta como 1.
 - listas de Config: `familias_produccion`, `familias_mes`, `proveedores`,
   `canales`, `formas_pago`.
 
@@ -101,7 +105,11 @@ y en la planilla.
 ### Acciones con el Apps Script
 
 - `GET ?action=get_all` → `{ok, version, ventas, gastos, stock, productos,
-  listas}`. `version` hoy es **1**; subirla si cambia la forma de los datos.
+  listas}`. `version` hoy es **2**; subirla si cambia la forma de los datos.
+  La app guarda la versión en su copia (`deco_cache_v1`). Con un Apps Script
+  anterior a la 2 (sin "Unidades por tanda") muestra el cartel "Falta
+  actualizar el Apps Script de la planilla" y no deja guardar productos con
+  más de 1 unidad por tanda (se perderían las unidades); todo lo demás anda.
 - `POST {action:"batch", ops:[…]}` → `{ok:true, hechos, datos}`, donde
   `datos` es lo mismo que `get_all` (así no hace falta otra lectura). Cada op:
   `{op:"add"|"edit", tipo, item}`, `{op:"delete", tipo, id}`,
@@ -143,10 +151,16 @@ y en la planilla.
 - **Stock**: no se guarda, se calcula siempre = unidades que llegaron +
   ajustes − ventas. Así editar o borrar una venta lo corrige solo. Se puede
   vender con stock en 0 (queda en rojo como aviso).
-- **Costo por unidad** de cada producto = suma de sus componentes (chapa,
-  mano de obra, envío…, montos que cargan ellos). La tarjeta del producto
-  muestra solo nombre, stock, precio y ganancia por unidad; el detalle del
-  costo se abre con "Ver costo".
+- **Costo por unidad** de cada producto = lo gastado en la tanda (suma de
+  los componentes: chapa, mano de obra, envío…) ÷ unidades que salen de esa
+  tanda. Ejemplo: $750.000 ÷ 10 = $75.000. Con 1 unidad es la suma de los
+  componentes, como antes. El formulario muestra el total de la tanda, las
+  unidades, el costo y la ganancia por unidad mientras se escribe. La
+  tarjeta del producto muestra solo nombre, stock, precio y ganancia por
+  unidad; el detalle del costo se abre con "Ver costo" (con más de 1 unidad
+  muestra también "Total de la tanda" y "÷ N unidades"). Cargar el costo de
+  una tanda **no suma stock**: las unidades que llegan se cargan aparte con
+  "Llegaron unidades".
 - **Cada venta guarda el costo por unidad del día que se vendió** (decisión
   3A). Si después cambia el costo del producto, los meses pasados no se
   mueven. Al editar una venta, si el costo guardado es distinto del de hoy,
@@ -205,8 +219,8 @@ TZ=America/Argentina/Buenos_Aires node deco/pruebas/prueba-app.js /ruta/para/cap
 de instalación, productos, stock, ventas, gastos, costo congelado, editar y
 borrar, sin señal, planilla lenta, lectura vieja que llega tarde, respuestas
 rotas o vacías, respuesta de envío perdida (sin duplicar), formulario abierto
-mientras llegan datos, filtros, Config, números y fecha local. Si se agrega
-algo, sumarle su prueba.
+mientras llegan datos, filtros, Config, números y fecha local, costo por
+tanda y Apps Script sin actualizar. Si se agrega algo, sumarle su prueba.
 
 ## Historial de decisiones
 
@@ -244,6 +258,15 @@ algo, sumarle su prueba.
   - 8/12/2026: publicada con el OK de Ignacio (solo la carpeta `deco/`, en
     la rama de GitHub Pages). Ignacio creó la planilla y pasó la dirección
     `/exec`; los links de Igna B e Igna P se armaron por el chat.
+- **8/12/2026 — Costo por tanda.** Ignacio pidió cargar lo gastado en toda
+  la tanda (chapa, mano de obra, envío) y cuántas unidades salen, y que la
+  app calcule el costo por unidad. Opciones: A) columna nueva "Unidades por
+  tanda" en la hoja Productos (hay que actualizar el Apps Script, versión 2);
+  B) guardar las unidades dentro del JSON de Componentes (sin tocar el
+  script, pero escondido en la planilla). **Eligió A.** La columna va al
+  final para que en la planilla ya creada se agregue sola a la derecha. Los
+  productos de antes quedan con 1 unidad y el mismo costo. Las ventas ya
+  cargadas mantienen su costo congelado (3A). No suma stock.
 
 ## Ideas para más adelante (no ahora)
 

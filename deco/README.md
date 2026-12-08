@@ -64,6 +64,10 @@ implementaciones → lápiz → Versión: Nueva versión → Implementar**. Nunc
 "Nueva implementación": eso cambia el link y habría que reinstalar en los dos
 celulares.
 
+Si la app muestra el cartel **"Falta actualizar el Apps Script de la
+planilla"**, es que hay un `Code.gs` nuevo para pegar. Mientras tanto todo
+sigue andando y no se pierde nada.
+
 ## Actualizar la app
 
 La app se actualiza sola: la versión nueva llega a los celulares la próxima

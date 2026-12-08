@@ -589,10 +589,15 @@
         <label for="pPrecio">Precio de venta</label>
         <input type="text" id="pPrecio" inputmode="decimal" autocomplete="off" placeholder="0,00">
       </div>
-      <div class="field" style="margin-bottom:6px;">
-        <label>Costo por unidad (componentes)</label>
+      <div class="field" style="margin-bottom:10px;">
+        <label>Lo que se gastó en la tanda</label>
         <div id="compList"></div>
         <button type="button" class="link-btn" id="addComp">+ Agregar componente</button>
+      </div>
+      <div class="field">
+        <label for="pUnidades">¿Cuántas unidades salen de esta tanda?</label>
+        <input type="text" id="pUnidades" inputmode="numeric" autocomplete="off" placeholder="1">
+        <div class="hint">El costo por unidad es lo gastado en la tanda dividido estas unidades.</div>
       </div>
       <div class="prod-sum" id="prodSum"></div>
       <div class="err-msg" id="prodErr"></div>
@@ -660,8 +665,15 @@ const LISTAS_INICIALES = {
 const PRODUCTO_INICIAL = {
   id: "mesa-de-luz", nombre: "Mesa de luz", precio: 0, costo: 0,
   componentes: [{ nombre: "Chapa", monto: 0 }, { nombre: "Mano de obra", monto: 0 }, { nombre: "Envío", monto: 0 }],
-  rev: "0"
+  rev: "0", unidades: 1
 };
+// Versión del Apps Script que guarda "Unidades por tanda".
+const VERSION_UNIDADES = 2;
+// Unidades que salen de la tanda: si no está cargado (productos de antes) es 1.
+function unidadesDe(p) {
+  const n = Math.round(Number(p && p.unidades) || 0);
+  return n >= 1 ? n : 1;
+}
 const CLAVES = { venta: "ventas", gasto: "gastos", stock: "stock", producto: "productos" };
 const MONTHS = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 const PENCIL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
@@ -683,6 +695,7 @@ function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
 let DATA = { ventas: [], gastos: [], stock: [], productos: [clone(PRODUCTO_INICIAL)] };
 let LISTAS = clone(LISTAS_INICIALES);
 let sheetUrl = lsGet(K_URL) || "";
+let versionScript = 0; // versión del Apps Script de la planilla (0 = todavía no se sabe)
 let phoneOwner = lsGet(K_PERSONA) || "";
 if (!PEOPLE.includes(phoneOwner)) phoneOwner = "";
 let currentMonth = todayStr().slice(0, 7);
@@ -744,11 +757,12 @@ function loadCache() {
       if (Array.isArray(c.data[k])) DATA[k] = c.data[k];
     });
     LISTAS = normalizarListas(c.listas, LISTAS);
+    versionScript = Number(c.version) || 0;
   } catch (e) {}
 }
 
 function saveCache() {
-  lsSet(K_CACHE, JSON.stringify({ data: DATA, listas: LISTAS }));
+  lsSet(K_CACHE, JSON.stringify({ data: DATA, listas: LISTAS, version: versionScript }));
 }
 
 // ---------- Cola de pendientes ----------
@@ -863,6 +877,7 @@ function aplicarLectura(data) {
   saveOutbox();
   DATA = { ventas: data.ventas, gastos: data.gastos, stock: data.stock, productos: data.productos };
   LISTAS = normalizarListas(data.listas, LISTAS);
+  versionScript = Number(data.version) || 0;
   // Lo que todavía no llegó a la planilla se mantiene encima.
   outbox.forEach(aplicarOp);
   saveCache();
@@ -1219,6 +1234,8 @@ function renderProductos() {
     const ganancia = precio - costo;
     const abierto = costosAbiertos.has(String(p.id));
     const comps = (Array.isArray(p.componentes) ? p.componentes : []).filter(c => c && (c.nombre || Number(c.monto)));
+    const uni = unidadesDe(p);
+    const totalTanda = comps.reduce((s, c) => s + (Number(c.monto) || 0), 0);
     const margen = precio > 0 ? Math.round((ganancia / precio) * 100) : null;
     const falta = !precio || !costo ? '<div class="prod-hint">' + (!precio && !costo ? "Falta cargar precio y costo" : !precio ? "Falta cargar el precio" : "Falta cargar el costo") + ' (tocá el lápiz).</div>' : "";
     return '<div class="prod-card">' +
@@ -1231,7 +1248,11 @@ function renderProductos() {
       '</div>' + falta +
       '<button class="ver-costo" data-ver="' + esc(p.id) + '">' + (abierto ? "Ocultar costo ▴" : "Ver costo ▾") + '</button>' +
       '<div class="costo-detalle' + (abierto ? " open" : "") + '">' +
+        (uni > 1 ? '<div class="costo-linea"><span class="s">Lo que se gastó en la tanda</span></div>' : "") +
         (comps.length ? comps.map(c => '<div class="costo-linea"><span>' + esc(c.nombre || "Componente") + '</span><span>' + fmt(c.monto) + '</span></div>').join("") : '<div class="costo-linea"><span class="s">Sin componentes cargados</span></div>') +
+        (uni > 1 ?
+          '<div class="costo-linea tot"><span>Total de la tanda</span><span>' + fmt(totalTanda) + '</span></div>' +
+          '<div class="costo-linea"><span class="s">÷ ' + fmtNum(uni) + ' unidades</span><span></span></div>' : "") +
         '<div class="costo-linea tot"><span>Costo por unidad</span><span>' + fmt(costo) + '</span></div>' +
         (margen !== null ? '<div class="costo-linea"><span class="s">Margen sobre el precio</span><span class="s">' + margen + '%</span></div>' : "") +
       '</div>' +
@@ -1317,6 +1338,11 @@ function renderConfig() {
   document.getElementById("phoneOwner").value = phoneOwner || "Igna B";
 }
 
+// La planilla ya contestó y su Apps Script es anterior al de "Unidades por tanda".
+function scriptViejo() {
+  return !!sheetUrl && versionScript > 0 && versionScript < VERSION_UNIDADES;
+}
+
 function renderSync() {
   const banner = document.getElementById("syncBanner");
   const n = outbox.length, uno = n === 1;
@@ -1339,6 +1365,9 @@ function renderSync() {
   } else if (syncProblem === "red") {
     cls = "wait";
     html = "<strong>Sin conexión con la planilla</strong>Se muestra lo último guardado en este celular. Podés seguir cargando: se manda solo cuando vuelva la señal.";
+  } else if (scriptViejo()) {
+    cls = "wait";
+    html = "<strong>Falta actualizar el Apps Script de la planilla</strong>Todo sigue andando, pero hasta que lo actualices no se pueden guardar productos con más de 1 unidad por tanda.";
   }
   banner.className = "sync-banner" + (cls ? " show " + cls : "");
   banner.innerHTML = html;
@@ -1686,11 +1715,20 @@ function leerComponentes() {
   })).filter(c => c.nombre || c.monto);
 }
 
+function leerUnidades() {
+  return Math.round(parseNum(document.getElementById("pUnidades").value) || 0);
+}
+
 function actualizarResumenProd() {
-  const costo = round2(leerComponentes().reduce((s, c) => s + c.monto, 0));
+  const totalTanda = round2(leerComponentes().reduce((s, c) => s + c.monto, 0));
+  const unidades = leerUnidades();
+  const costo = round2(totalTanda / (unidades >= 1 ? unidades : 1));
   const precio = parseNum(document.getElementById("pPrecio").value) || 0;
   const gan = precio - costo;
   document.getElementById("prodSum").innerHTML =
+    (unidades > 1 ?
+      '<div class="costo-linea" style="padding:2px 0;"><span>Total de la tanda</span><span>' + fmt(totalTanda) + '</span></div>' +
+      '<div class="costo-linea" style="padding:2px 0;"><span class="s">÷ ' + fmtNum(unidades) + ' unidades</span><span></span></div>' : "") +
     '<div class="costo-linea tot" style="border:none;margin:0;padding:2px 0;"><span>Costo por unidad</span><span>' + fmt(costo) + '</span></div>' +
     '<div class="costo-linea" style="padding:2px 0;"><span>Ganancia por unidad</span><span style="font-weight:800;color:' + (gan < 0 ? "var(--cost)" : "var(--sale)") + '">' + (precio ? fmt(gan) : "—") + '</span></div>';
 }
@@ -1703,6 +1741,7 @@ function openProd(p) {
   document.getElementById("pPrecio").value = p && Number(p.precio) ? fmtNum(p.precio, 2) : "";
   const comps = p && Array.isArray(p.componentes) && p.componentes.length ? p.componentes : clone(PRODUCTO_INICIAL.componentes);
   document.getElementById("compList").innerHTML = comps.map(compRowHtml).join("");
+  document.getElementById("pUnidades").value = fmtNum(p ? unidadesDe(p) : 1);
   document.getElementById("prodErr").style.display = "none";
   actualizarResumenProd();
   document.getElementById("prodOverlay").classList.add("open");
@@ -1721,12 +1760,15 @@ function guardarProd() {
   if (!nombre) return fail("Poné el nombre del producto.");
   const repetido = DATA.productos.some(x => x.nombre.toLowerCase() === nombre.toLowerCase() && (!editingProd || !sameId(x.id, editingProd.id)));
   if (repetido) return fail("Ya hay un producto con ese nombre.");
+  const unidades = leerUnidades();
+  if (unidades < 1) return fail("Poné cuántas unidades salen de la tanda (1 o más).");
+  if (unidades > 1 && scriptViejo()) return fail("Para poner más de 1 unidad por tanda primero hay que actualizar el Apps Script de la planilla. Mientras tanto dejá 1.");
   const componentes = leerComponentes().map(c => ({ nombre: c.nombre || "Componente", monto: c.monto }));
   const item = {
     id: editingProd ? editingProd.id : newId(),
     nombre: nombre, precio: precio,
-    costo: round2(componentes.reduce((s, c) => s + c.monto, 0)),
-    componentes: componentes, rev: newRev()
+    costo: round2(componentes.reduce((s, c) => s + c.monto, 0) / unidades),
+    componentes: componentes, rev: newRev(), unidades: unidades
   };
   const op = editingProd ? "edit" : "add";
   closeProd();
@@ -1926,6 +1968,11 @@ document.getElementById("prodCancel").addEventListener("click", closeProd);
 document.getElementById("prodOverlay").addEventListener("click", (e) => { if (e.target.id === "prodOverlay") closeProd(); });
 document.getElementById("prodSave").addEventListener("click", guardarProd);
 document.getElementById("pPrecio").addEventListener("input", (e) => { formatNumberInput(e.target, e, 2); actualizarResumenProd(); });
+document.getElementById("pUnidades").addEventListener("input", (e) => { formatNumberInput(e.target, e, 0); actualizarResumenProd(); });
+// Al tocar cualquier cosa del formulario de producto se va el mensaje de error.
+["input", "click"].forEach(ev => document.querySelector("#prodOverlay .modal-sheet").addEventListener(ev, (e) => {
+  if (e.target.id !== "prodSave") document.getElementById("prodErr").style.display = "none";
+}));
 document.getElementById("addComp").addEventListener("click", () => {
   document.getElementById("compList").insertAdjacentHTML("beforeend", compRowHtml({ nombre: "", monto: 0 }));
   const rows = document.querySelectorAll("#compList .comp-row");
