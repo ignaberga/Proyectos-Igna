@@ -274,7 +274,8 @@ tanda y Apps Script sin actualizar. Si se agrega algo, sumarle su prueba.
   "Deco Igna's"; Ignacio lo escribió así). Cambia solo el nombre que se ve:
   arriba de la app, la pestaña del navegador y el nombre que propone el
   celular al agregar el ícono. No cambian la dirección web (`deco/`), los
-  links de instalación, las claves `deco_…` ni la planilla.
+  links de instalación, las claves `deco_…` ni la planilla. Publicado el
+  mismo día con el OK de Ignacio.
   - El nombre debajo del ícono ya instalado lo pone el celular al agregarlo:
     sigue diciendo "Deco Igna's" hasta que lo vuelvan a agregar con su link
     de instalación (antes de borrar el ícono viejo, abrirlo con señal y
