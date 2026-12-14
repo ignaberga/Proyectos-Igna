@@ -43,7 +43,7 @@ Apps Script, cola de pendientes para cargar sin señal y link de instalación
   no deja cargar gastos en reales.
 - Claves de `localStorage` con prefijo `viaje_`.
 
-## `deco/` — Deco Igna's (diciembre 2026)
+## `deco/` — Deco Dign's (diciembre 2026, antes Deco Igna's)
 
 App de gestión del emprendimiento de muebles de decoración de Igna B e
 Igna P: ventas, gastos, productos con su costo, stock y estado de resultados

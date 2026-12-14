@@ -1,7 +1,7 @@
-# Deco Igna's — ventas, gastos y stock
+# Deco Dign's — ventas, gastos y stock
 
 App para que Igna B e Igna P carguen desde el celular las ventas, los gastos y
-el stock de Deco Igna's, y vean el resultado del mes. Es un solo archivo,
+el stock de Deco Dign's, y vean el resultado del mes. Es un solo archivo,
 `index.html`, sin instalación ni servidor.
 
 **Dirección de la app:** https://ignaberga.github.io/Proyectos-Igna/deco/
@@ -21,7 +21,7 @@ este repositorio**: se comparte solo por mensaje directo.
 ## 1. Crear la planilla (una sola vez)
 
 1. Entrá a [sheets.new](https://sheets.new) con tu cuenta de Google. Se crea
-   una planilla nueva: ponele de nombre **Deco Igna's - datos**.
+   una planilla nueva: ponele de nombre **Deco Dign's - datos**.
 2. Menú **Extensiones → Apps Script**. Se abre otra pestaña.
 3. Borrá todo lo que hay en `Code.gs` y pegá el contenido completo de
    [`apps-script/Code.gs`](apps-script/Code.gs). Tocá el disquete para guardar.

@@ -1,8 +1,9 @@
-# CLAUDE.md — Deco Igna's
+# CLAUDE.md — Deco Dign's
 
 ## Qué es
 
-Deco Igna's es un emprendimiento nuevo de muebles de decoración. Lo llevan
+Deco Dign's (hasta el 14/12/2026 se llamaba Deco Igna's) es un
+emprendimiento nuevo de muebles de decoración. Lo llevan
 dos socios que se llaman Ignacio: en la app son **"Igna B"** e **"Igna P"**.
 El primer modelo es la **Mesa de luz**.
 
@@ -269,6 +270,19 @@ tanda y Apps Script sin actualizar. Si se agrega algo, sumarle su prueba.
   cargadas mantienen su costo congelado (3A). No suma stock. Publicado el
   mismo día con el OK de Ignacio, que también avisó que actualizó el Apps
   Script de la planilla a la versión 2.
+- **14/12/2026 — El emprendimiento pasa a llamarse "Deco Dign's"** (antes
+  "Deco Igna's"; Ignacio lo escribió así). Cambia solo el nombre que se ve:
+  arriba de la app, la pestaña del navegador y el nombre que propone el
+  celular al agregar el ícono. No cambian la dirección web (`deco/`), los
+  links de instalación, las claves `deco_…` ni la planilla.
+  - El nombre debajo del ícono ya instalado lo pone el celular al agregarlo:
+    sigue diciendo "Deco Igna's" hasta que lo vuelvan a agregar con su link
+    de instalación (antes de borrar el ícono viejo, abrirlo con señal y
+    fijarse que no quede ningún "cambio sin enviar").
+  - El comentario de arriba de `apps-script/Code.gs` todavía dice "Deco
+    Igna's" a propósito, para que siga igual al que está pegado en la
+    planilla y no haya que pegarlo de nuevo solo por un comentario.
+    Cambiarlo la próxima vez que haya que tocar el Apps Script.
 
 ## Ideas para más adelante (no ahora)
 
