@@ -41,9 +41,13 @@ const RUBROS = [
   { clave: 'SVCO', nombre: 'SVCO', titulo: 'Total Costo SVCO', leyenda: 'SVCO', color: '#e6b800', trabajador: false },
   { clave: 'CAMARAS', nombre: 'Cámaras', titulo: 'Total Costo Cámaras o Entidades Empresariales', leyenda: 'Cámaras', color: '#1f3864', trabajador: false },
   { clave: 'OTROS', nombre: 'Otros rubros', titulo: 'Total Costo Otros rubros', leyenda: 'Otros rubros', color: '#7f7f7f', trabajador: true },
+  { clave: 'FAL', nombre: 'Fondo de Asistencia Laboral', titulo: 'Total Costo Fondo de Asistencia Laboral', leyenda: 'Fdo. Asist. Laboral', color: '#2e8b57', trabajador: false },
 ];
 
 const TIPOS = ['Remunerativo', 'No remunerativo', 'Descuento', 'Contribución', 'Subtítulo'];
+
+// En qué liquidación va cada concepto (columna Liquidación de Conceptos). Vacío = Todas.
+const LIQUIDACIONES = ['Mensual', 'SAC', 'Todas'];
 
 // ═════════════════════════════════════════════════════════════════════════
 // Menú
@@ -58,6 +62,7 @@ function onOpen() {
     .addItem('Limpiar novedades (mes nuevo)', 'limpiarNovedades')
     .addSeparator()
     .addItem('Preparar planilla', 'prepararPlanilla')
+    .addItem('Actualizar planilla (SAC y FAL)', 'actualizarPlanilla')
     .addToUi();
 }
 
@@ -69,7 +74,8 @@ function calcularLiquidacion() {
   const res = liquidarDesdePlanilla_();
   if (!res) return;
   libro_().getSheetByName(HOJA.LIQ).activate();
-  libro_().toast(res.recibos.length + ' empleados liquidados. Revisá la hoja Liquidación.', 'Recibos', 6);
+  const sin = res.sinImporte && res.sinImporte.length ? ' Sin importes (no tienen recibo): ' + res.sinImporte.join(', ') + '.' : '';
+  libro_().toast(res.recibos.length + ' empleados liquidados (' + res.periodo + '). Revisá la hoja Liquidación.' + sin, 'Recibos', 8);
 }
 
 function generarRecibos() {
@@ -279,9 +285,11 @@ function leerDatos_() {
     };
   });
 
-  const conceptos = leerTabla_(HOJA.CONCEPTOS).filas.map(function (f) {
+  const tablaCon = leerTabla_(HOJA.CONCEPTOS);
+  const conceptos = tablaCon.filas.map(function (f) {
     return {
       fila: f._fila,
+      liquidacion: String(f.LIQUIDACION || '').trim(),
       codigo: textoCelda_(f.CODIGO),
       descripcion: String(f.DESCRIPCION || '').trim(),
       tipo: String(f.TIPO || ''),
@@ -334,12 +342,14 @@ function leerDatos_() {
       depBanco: String(emp.ULTIMO_DEPOSITO_BANCO || '').trim(),
       observaciones: String(emp.OBSERVACIONES || '').trim(),
       redondear: esSi_(emp.REDONDEAR_NETO_AL_PESO, true),
+      tipo: String(emp.TIPO_DE_LIQUIDACION || '').trim(),
     },
     params: params,
     escalas: escalas,
     antiguedad: antiguedad,
     empleados: empleados,
     conceptos: conceptos,
+    conceptosConLiquidacion: tablaCon.encabezados.indexOf('LIQUIDACION') >= 0,
     novedades: { columnas: columnas, porLegajo: porLegajo },
   };
 }
@@ -367,6 +377,7 @@ function rubroConcepto_(t) {
   }
   if (n.indexOf('SINDIC') >= 0) return 'SINDICAL';
   if (n.indexOf('CAMARA') >= 0) return 'CAMARAS';
+  if (n === 'FAL' || n.indexOf('ASISTENCIA_LABORAL') >= 0) return 'FAL';
   return null;
 }
 
@@ -380,6 +391,18 @@ function liquidar_(d) {
   if (!(E.mes >= 1 && E.mes <= 12)) errores.push('Empresa: "Mes a liquidar" tiene que ser un número del 1 al 12.');
   if (!(E.anio >= 2000)) errores.push('Empresa: falta el año a liquidar.');
   if (!(E.mes >= 1 && E.mes <= 12) || !(E.anio >= 2000)) return { errores: errores, recibos: [] };
+
+  // Tipo de liquidación: Mensual (vacío) o SAC
+  const tipoN = normalizarNombre_(E.tipo);
+  if (tipoN && tipoN !== 'MENSUAL' && tipoN !== 'SAC') {
+    return { errores: errores.concat(['Empresa: "Tipo de liquidación" tiene que ser Mensual o SAC.']), recibos: [] };
+  }
+  const tipoLiq = tipoN === 'SAC' ? 'SAC' : 'MENSUAL';
+  if (tipoLiq === 'SAC' && d.conceptosConLiquidacion === false) {
+    return { errores: errores.concat(['Para liquidar el SAC, la hoja Conceptos necesita la columna "Liquidación". ' +
+      'Usá Recibos → Actualizar planilla (SAC y FAL).']), recibos: [] };
+  }
+  const primerSemestre = E.mes <= 6;
 
   const params = Object.assign({ JORNADA: 48, DIAS_MES: 30 }, d.params);
 
@@ -414,7 +437,13 @@ function liquidar_(d) {
       errores.push(donde + ': el rubro "' + c.rubro + '" no existe.');
       return;
     }
-    const comp = { clave: clave, codigo: c.codigo, descripcion: c.descripcion, tipo: tipo, unidad: c.unidad,
+    const liq = normalizarNombre_(c.liquidacion) || 'TODAS';
+    if (['MENSUAL', 'SAC', 'TODAS'].indexOf(liq) < 0) {
+      errores.push(donde + ': en Liquidación va Mensual, SAC o Todas (dice "' + c.liquidacion + '").');
+      return;
+    }
+    const descripcion = String(c.descripcion).replace(/\{SEMESTRE\}/gi, primerSemestre ? 'PRIMER' : 'SEGUNDO');
+    const comp = { clave: clave, codigo: c.codigo, descripcion: descripcion, tipo: tipo, unidad: c.unidad, liquidacion: liq,
       mostrar: c.mostrar, rubro: rubro || 'OTROS', subtitulo: subtitulo, fila: c.fila,
       aplica: String(c.aplica || '').split(/[,;]/).map(normalizarNombre_).filter(function (g) { return g && g !== 'TODOS'; }) };
     subtitulo = '';
@@ -436,12 +465,30 @@ function liquidar_(d) {
   // Fin del período (para la antigüedad)
   const ultimoDia = new Date(Date.UTC(E.anio, E.mes, 0)).getUTCDate();
   const finPeriodo = { y: E.anio, m: E.mes, d: ultimoDia };
-  const periodo = MESES[E.mes - 1] + ' ' + E.anio;
+  const periodo = tipoLiq === 'SAC'
+    ? 'SAC ' + (primerSemestre ? '1ra' : '2da') + ' CUOTA ' + E.anio
+    : MESES[E.mes - 1] + ' ' + E.anio;
+  const semestre = primerSemestre
+    ? { inicio: { y: E.anio, m: 1, d: 1 }, fin: { y: E.anio, m: 6, d: 30 } }
+    : { inicio: { y: E.anio, m: 7, d: 1 }, fin: { y: E.anio, m: 12, d: 31 } };
 
-  const ctx = { params: params, escalas: escalas, antig: antig, conceptos: conceptos, porCodigo: porCodigo,
+  // Conceptos de cada tipo de liquidación
+  const delTipo = function (t) {
+    const lista = conceptos.filter(function (c) { return c.liquidacion === 'TODAS' || c.liquidacion === t; });
+    const claves = {};
+    lista.forEach(function (c) { claves[c.clave] = true; });
+    return { lista: lista, claves: claves };
+  };
+  const conceptosTipo = delTipo(tipoLiq);
+  const conceptosMensual = delTipo('MENSUAL');
+
+  const ctx = { params: params, escalas: escalas, antig: antig, porCodigo: porCodigo,
+    tipo: tipoLiq, conceptos: conceptosTipo.lista, claves: conceptosTipo.claves,
+    conceptosMensual: conceptosMensual, semestre: semestre,
     novedades: d.novedades, finPeriodo: finPeriodo, redondear: E.redondear };
 
   const recibos = [];
+  const sinImporte = [];
   const usados = {};
   const legajosVistos = {};
   d.empleados.forEach(function (e) {
@@ -453,6 +500,8 @@ function liquidar_(d) {
     legajosVistos[k] = true;
     try {
       const r = liquidarEmpleado_(e, ctx);
+      // Sin ningún importe (por ejemplo, el socio en el SAC): no lleva recibo.
+      if (!r.lineas.length) { sinImporte.push(e.nombre || e.legajo); return; }
       r.lineas.forEach(function (l) { if (l.clave) usados[l.clave] = true; });
       recibos.push(r);
     } catch (err) {
@@ -469,6 +518,8 @@ function liquidar_(d) {
   return {
     errores: errores,
     recibos: recibos,
+    sinImporte: sinImporte,
+    tipo: tipoLiq,
     conceptosUsados: conceptosUsados,
     periodo: periodo,
     empresa: E,
@@ -509,8 +560,18 @@ function liquidarEmpleado_(e, ctx) {
     const iv = e.ingreso.y * 12 + e.ingreso.m;
     const pv = fp.y * 12 + fp.m;
     if (iv > pv) throw new Error('la fecha de ingreso (' + formatoFecha_(e.ingreso) + ') es posterior al mes que se liquida.');
-    if (iv === pv) vars.DIAS_ANTES_INGRESO = Math.min(e.ingreso.d - 1, vars.DIAS_MES);
+    // En el "mes completo" que se usa para el SAC no se descuentan los días antes del ingreso.
+    if (iv === pv && !ctx.teorico) vars.DIAS_ANTES_INGRESO = Math.min(e.ingreso.d - 1, vars.DIAS_MES);
   }
+
+  // SAC: días corridos trabajados en el semestre (desde el ingreso si entró en el semestre).
+  vars.SAC = ctx.tipo === 'SAC' ? 1 : 0;
+  vars.MES = fp.m;
+  vars.ANIO = fp.y;
+  const sem = ctx.semestre;
+  vars.DIAS_SEMESTRE = diasEntre_(sem.inicio, sem.fin) + 1;
+  const desdeSac = e.ingreso && diasEntre_(sem.inicio, e.ingreso) > 0 ? e.ingreso : sem.inicio;
+  vars.DIAS_SAC = Math.max(0, diasEntre_(desdeSac, sem.fin) + 1);
 
   // Modalidad de contratación: el número del principio ("710 - RÉGIMEN DE ...") queda en MODALIDAD.
   // RIFL = 1 si es la modalidad 710 (Régimen de Incentivo para la Formalización Laboral, Ley 27.802).
@@ -523,8 +584,20 @@ function liquidarEmpleado_(e, ctx) {
   // Las columnas que se agreguen a Empleados pisan estos valores (por ejemplo, una columna RIFL).
   Object.keys(e.vars || {}).forEach(function (k) { vars[k] = e.vars[k]; });
 
-  const nov = ctx.novedades.porLegajo[claveCodigo_(e.legajo)];
+  // En el "mes completo" teórico del SAC no se usan las novedades.
+  const nov = ctx.teorico ? null : ctx.novedades.porLegajo[claveCodigo_(e.legajo)];
   ctx.novedades.columnas.forEach(function (c) { vars[c] = nov ? (nov.vars[c] || 0) : 0; });
+
+  // Remunerativo de un mes completo, con la escala actual y sin novedades (para el SAC).
+  let remMensual = null;
+  function remuneracionMensual() {
+    if (remMensual === null) {
+      const m = ctx.conceptosMensual;
+      remMensual = liquidarEmpleado_(e, Object.assign({}, ctx, {
+        tipo: 'MENSUAL', conceptos: m.lista, claves: m.claves, teorico: true })).totales.rem;
+    }
+    return remMensual;
+  }
 
   const grupo = e.grupo;
   const memo = {};
@@ -568,6 +641,7 @@ function liquidarEmpleado_(e, ctx) {
   function concepto(codigo) {
     const c = ctx.porCodigo[claveCodigo_(codigo)];
     if (!c) throw new Error('no existe el concepto [' + codigo + '].');
+    if (!ctx.claves[c.clave]) return 0; // es de la otra liquidación (Mensual o SAC)
     return calcular(c).monto;
   }
 
@@ -596,6 +670,8 @@ function liquidarEmpleado_(e, ctx) {
       case 'DESCUENTOS': return suma('DESC');
       case 'BRUTO': return r2_(suma('REM') + suma('NOREM') + redondeo());
       case 'NETO': return r2_(suma('REM') + suma('NOREM') + redondeo() - suma('DESC'));
+      case 'REM_MENSUAL': return remuneracionMensual();
+      case 'MEJOR_REMUNERACION': return vars.MEJOR_REMUNERACION > 0 ? vars.MEJOR_REMUNERACION : remuneracionMensual();
     }
     if (Object.prototype.hasOwnProperty.call(vars, nombre)) return vars[nombre];
     throw new Error('no conozco "' + nombre + '". Fijate que esté en Parámetros, en una columna de Novedades o en la hoja Ayuda.');
@@ -656,6 +732,11 @@ function liquidarEmpleado_(e, ctx) {
     totales: { rem: rem, noRem: noRem, redondeo: red, desc: desc, contrib: contrib, bruto: bruto, neto: neto, costo: costo },
     composicion: comp,
   };
+}
+
+/** Días entre dos fechas {y, m, d} (hasta − desde). */
+function diasEntre_(desde, hasta) {
+  return Math.round((Date.UTC(hasta.y, hasta.m - 1, hasta.d) - Date.UTC(desde.y, desde.m - 1, desde.d)) / 86400000);
 }
 
 function aniosCumplidos_(desde, hasta) {
@@ -1147,13 +1228,13 @@ function detalleCosto_(r) {
     if (x.trabajador) s += '<div class="gl"><span>Trabajador</span><span>' + plata_(c.trabajador) + '</span></div>';
     return s + '</div>';
   };
-  const columnas = [['SINDICAL', 'SEGURIDAD_SOCIAL', 'OBRA_SOCIAL'], ['INSSJP', 'ART', 'SVCO'], ['CAMARAS', 'OTROS']];
+  const columnas = [['SINDICAL', 'SEGURIDAD_SOCIAL', 'OBRA_SOCIAL'], ['INSSJP', 'ART', 'SVCO'], ['CAMARAS', 'OTROS', 'FAL']];
   let izq = '<div class="det-tit">Detalle de la composición salarial</div><div class="det-cols">';
   columnas.forEach(function (col) { izq += '<div class="det-col">' + col.map(grupo).join('') + '</div>'; });
   izq += '</div><div class="nota">Nota: Seguridad social del empleador incluye SIPA, Fondo Nacional de Empleo y Asignaciones Familiares</div>';
 
   const porciones = [{ nombre: 'Sueldo Neto', valor: t.neto, color: '#4f81bd' }];
-  ['SEGURIDAD_SOCIAL', 'OBRA_SOCIAL', 'INSSJP', 'SINDICAL', 'ART', 'SVCO', 'CAMARAS', 'OTROS'].forEach(function (k) {
+  ['SEGURIDAD_SOCIAL', 'OBRA_SOCIAL', 'INSSJP', 'SINDICAL', 'ART', 'SVCO', 'CAMARAS', 'OTROS', 'FAL'].forEach(function (k) {
     porciones.push({ nombre: rub[k].leyenda, valor: r2_(comp[k].empleador + comp[k].trabajador), color: rub[k].color });
   });
   let ley = '';
@@ -1291,6 +1372,7 @@ function prepararPlanilla() {
     ['Lugar de pago', 'CÓRDOBA'],
     ['Mes a liquidar', mes],
     ['Año', anio],
+    ['Tipo de liquidación', 'Mensual'],
     ['Fecha de pago', new Date(anio, mes, 4)],
     ['Último depósito: fecha', new Date(anio, mes - 1, 12)],
     ['Último depósito: período', MESES[mesAnt - 1] + ' ' + anioAnt],
@@ -1301,8 +1383,10 @@ function prepararPlanilla() {
   ], function (sh) {
     sh.setColumnWidth(1, 200);
     sh.setColumnWidth(2, 380);
-    sh.getRange('B8:B9').setNumberFormat('dd/mm/yyyy');
-    validacion_(sh.getRange('B13'), ['SI', 'NO']);
+    sh.getRange('B9:B10').setNumberFormat('dd/mm/yyyy');
+    validacion_(sh.getRange('B8'), ['Mensual', 'SAC']);
+    validacion_(sh.getRange('B14'), ['SI', 'NO']);
+    sh.getRange('A8').setNote(NOTA_TIPO_LIQ_);
   }, creadas);
 
   crearHoja_(ss, HOJA.PARAM, ['Nombre', 'Valor', 'Para qué sirve'], [
@@ -1354,7 +1438,9 @@ function prepararPlanilla() {
   }, creadas);
 
   crearHoja_(ss, HOJA.CONCEPTOS, ['Código', 'Descripción', 'Tipo', 'Aplica a', 'Cantidad', 'Porcentaje', 'Base',
-    'Unidad', 'Mostrar unidad y base', 'Rubro del costo', 'Activo'], conceptosEjemplo_(), function (sh) {
+    'Unidad', 'Mostrar unidad y base', 'Rubro del costo', 'Activo', 'Liquidación'], conceptosEjemplo_().map(function (f) {
+    return f.concat([liquidacionPorDefecto_(f[0], f[2])]);
+  }), function (sh) {
     sh.setColumnWidth(2, 300);
     sh.setColumnWidth(5, 260);
     sh.setColumnWidth(6, 200);
@@ -1363,16 +1449,20 @@ function prepararPlanilla() {
     validacion_(sh.getRange('I2:I'), ['SI', 'NO']);
     validacion_(sh.getRange('J2:J'), RUBROS.map(function (x) { return x.nombre; }));
     validacion_(sh.getRange('K2:K'), ['SI', 'NO']);
+    validacion_(sh.getRange('L2:L'), LIQUIDACIONES);
     sh.getRange('A1').setNote('Las fórmulas se explican en la hoja Ayuda.');
+    sh.getRange('L1').setNote(NOTA_LIQUIDACION_);
   }, creadas, [1, 5, 6, 7]);
 
   crearHoja_(ss, HOJA.NOVEDADES, ['Legajo', 'Apellido y nombre', 'Feriados trabajados', 'Días de licencia', 'Ausencias',
-    'Pierde presentismo', 'Vacaciones a descontar', 'Días ART', 'Valor día ART', 'Observaciones'], [
-    [1, 'EMPLEADO DE EJEMPLO UNO', 2, '', '', '', '', '', '', ''],
-    [2, 'EMPLEADA DE EJEMPLO DOS', '', '', '', '', '', '', '', ''],
+    'Pierde presentismo', 'Vacaciones a descontar', 'Días ART', 'Valor día ART', 'Mejor remuneración', 'Observaciones'], [
+    [1, 'EMPLEADO DE EJEMPLO UNO', 2, '', '', '', '', '', '', '', ''],
+    [2, 'EMPLEADA DE EJEMPLO DOS', '', '', '', '', '', '', '', '', ''],
   ], function (sh) {
     sh.setColumnWidth(2, 240);
-    sh.setColumnWidth(10, 300);
+    sh.setColumnWidth(11, 300);
+    sh.getRange('J2:J').setNumberFormat('#,##0.00');
+    sh.getRange('J1').setNote(NOTA_MEJOR_REM_);
     sh.setFrozenColumns(2);
     validacion_(sh.getRange('F2:F'), ['SI', 'NO']);
     sh.getRange('A1').setNote('Cada columna (menos legajo, nombre y observaciones) es una variable para las fórmulas: ' +
@@ -1414,7 +1504,7 @@ function validacion_(rango, valores) {
 
 function conceptosEjemplo_() {
   const SUELDO = '[2010] + [2008]';
-  const SIPA = 'MAX(REM - DETRACCION * HORAS / JORNADA; 0)';
+  const SIPA = SIPA_NUEVA_;
   // Adicional de obra social por jornada parcial (contribución): lo que correspondería sobre la jornada completa
   // menos lo ya calculado. Así lo calcula el sistema que usaba la empresa (da igual al centavo).
   const difOs = function (pct, codigo) { return 'REDONDEAR(REM * JORNADA / HORAS * ' + pct + '; 2) - [' + codigo + ']'; };
@@ -1429,17 +1519,19 @@ function conceptosEjemplo_() {
     ['2322', 'PRESTACION DINERARIA LEY 24557 - EMPLEADOR', 'Remunerativo', 'CONVENIO', 'DIAS_ART', '', 'VALOR_DIA_ART', '', 'SI', '', 'SI'],
     ['2451', 'DESCUENTO POR VACACIONES', 'Remunerativo', 'CONVENIO', '-VACACIONES_A_DESCONTAR', '', '([2010] + [2050] + [2060]) / 30', '', 'SI', '', 'SI'],
     ['0601', 'SUELDO', 'Remunerativo', 'SOCIO', '', '', 'SUELDO_PACTADO', '', 'NO', '', 'SI'],
+  ].concat(conceptosSac_(), [
     ['4010', 'JUBILACION', 'Descuento', 'CONVENIO', '', '11%', 'REM', '', 'SI', 'Seguridad social', 'SI'],
     ['4020', 'LEY 19032', 'Descuento', 'CONVENIO', '', '3%', 'REM', '', 'SI', 'INSSJP', 'SI'],
     ['4050', 'OBRA SOCIAL', 'Descuento', 'CONVENIO', '', '3%', 'REM', '', 'SI', 'Obra social', 'SI'],
     ['4180', 'OBRA SOCIAL - DIFERENCIAL JORNADA PARCIAL', 'Descuento', 'CONVENIO', '', '3%', 'REM * (JORNADA / HORAS - 1)', '', 'NO', 'Obra social', 'SI'],
     ['4266', 'SEGURO DE VIDA', 'Descuento', 'CONVENIO', '', '1%', 'REM', '', 'SI', 'Costo sindical', 'SI'],
     ['4326', 'CUOTA SINDICAL UTHGRA', 'Descuento', 'CONVENIO', '', '2,5%', 'REM', '', 'SI', 'Costo sindical', 'SI'],
-    ['5010', 'CONTRIBUCION JUBILACION', 'Contribución', 'CONVENIO', '', 'SI(RIFL; 1,31%; 10,77%)', SIPA, '', 'SI', 'Seguridad social', 'SI'],
-    ['5020', 'CONTRIBUCION LEY 19032', 'Contribución', 'CONVENIO', '', 'SI(RIFL; 3%; 1,59%)', SIPA, '', 'SI', 'INSSJP', 'SI'],
-    ['5030', 'CONTRIB ASIGN FAMILIARES', 'Contribución', 'CONVENIO', '', 'SI(RIFL; 0,57%; 4,70%)', SIPA, '', 'SI', 'Seguridad social', 'SI'],
-    ['5040', 'CONTRIBUCION FONDO DE EMPLEO', 'Contribución', 'CONVENIO', '', 'SI(RIFL; 0,12%; 0,94%)', SIPA, '', 'SI', 'Seguridad social', 'SI'],
+    ['5010', 'CONTRIBUCION JUBILACION', 'Contribución', 'CONVENIO', '', 'SI(RIFL; 1,31%; 9,27%)', SIPA, '', 'SI', 'Seguridad social', 'SI'],
+    ['5020', 'CONTRIBUCION LEY 19032', 'Contribución', 'CONVENIO', '', 'SI(RIFL; 3%; 1,37%)', SIPA, '', 'SI', 'INSSJP', 'SI'],
+    ['5030', 'CONTRIB ASIGN FAMILIARES', 'Contribución', 'CONVENIO', '', 'SI(RIFL; 0,57%; 4,05%)', SIPA, '', 'SI', 'Seguridad social', 'SI'],
+    ['5040', 'CONTRIBUCION FONDO DE EMPLEO', 'Contribución', 'CONVENIO', '', 'SI(RIFL; 0,12%; 0,81%)', SIPA, '', 'SI', 'Seguridad social', 'SI'],
     ['5050', 'CONTRIBUCION OBRA SOCIAL', 'Contribución', 'CONVENIO', '', '5,10%', 'REM', '', 'SI', 'Obra social', 'SI'],
+    concepto5070_(),
     ['5150', 'CONTRIBUCION ANSSAL', 'Contribución', 'CONVENIO', '', '0,90%', 'REM', '', 'SI', 'Seguridad social', 'SI'],
     ['5170', 'CONTRIBUCION ADICIONAL OS 1/2 JORNADA', 'Contribución', 'CONVENIO', '', '', difOs('5,10%', '5050'), '', 'NO', 'Obra social', 'SI'],
     ['5175', 'CONTRIBUCION ADICIONAL ANSSAL 1/2 JORNADA', 'Contribución', 'CONVENIO', '', '', difOs('0,90%', '5150'), '', 'NO', 'Seguridad social', 'SI'],
@@ -1449,48 +1541,287 @@ function conceptosEjemplo_() {
     ['', 'COSTO DERIVADO DE CCT', 'Subtítulo', '', '', '', '', '', '', '', 'SI'],
     ['5445', 'CONTRIBUCION UTHGRA FEHGRA', 'Contribución', 'CONVENIO', '', '2%', 'REM', '', 'SI', 'Costo sindical', 'SI'],
     ['5446', 'CONTRIBUCION UTHGRA SEGURO DE VIDA Y SEPELIO', 'Contribución', 'CONVENIO', '', '1%', 'REM', '', 'SI', 'Costo sindical', 'SI'],
+  ]);
+}
+
+// Base de contribuciones SIPA. En el SAC la detracción va al 50%.
+const SIPA_VIEJA_ = 'MAX(REM - DETRACCION * HORAS / JORNADA; 0)';
+const SIPA_NUEVA_ = 'MAX(REM - DETRACCION * HORAS / JORNADA * SI(SAC; 50%; 1); 0)';
+
+// SAC: la mitad de la mejor remuneración; proporcional por días si no trabajó todo el semestre.
+function conceptosSac_() {
+  return [
+    ['2520', 'SAC {SEMESTRE} SEMESTRE', 'Remunerativo', 'CONVENIO', '', '',
+      'SI(DIAS_SAC >= DIAS_SEMESTRE; MEJOR_REMUNERACION / 2; 0)', '', 'NO', '', 'SI'],
+    ['2525', 'SAC {SEMESTRE} SEMESTRE PROP', 'Remunerativo', 'CONVENIO', 'SI(DIAS_SAC < DIAS_SEMESTRE; DIAS_SAC; 0)', '',
+      'MEJOR_REMUNERACION / 2 / DIAS_SEMESTRE', 'D', 'SI', '', 'SI'],
   ];
+}
+
+// Fondo de Asistencia Laboral (2,5%): sale de las contribuciones SIPA, que bajaron de 18% a 15,5%.
+function concepto5070_() {
+  return ['5070', 'CONTRIBUCION FAL', 'Contribución', 'CONVENIO', '', '2,5%', SIPA_NUEVA_, '', 'SI', 'Fondo de Asistencia Laboral', 'SI'];
+}
+
+// En qué liquidación va cada concepto de ejemplo: los haberes y las sumas fijas, solo en la mensual;
+// el SAC, solo en el SAC; los aportes y contribuciones, en las dos.
+function liquidacionPorDefecto_(codigo, tipo) {
+  const c = claveCodigo_(codigo);
+  if (c === '2520' || c === '2525') return 'SAC';
+  if (c === '5350' || c === '5400') return 'Mensual';
+  const t = tipoConcepto_(tipo);
+  if (t === 'SUB') return '';
+  if (t === 'REM' || t === 'NOREM') return 'Mensual';
+  return 'Todas';
+}
+
+const NOTA_TIPO_LIQ_ = 'Mensual: el sueldo del mes. SAC: el aguinaldo (con el mes 6 es la 1ra cuota y con el 12 la 2da). ' +
+  'Cada concepto dice en qué liquidación va en la columna Liquidación de la hoja Conceptos.';
+const NOTA_LIQUIDACION_ = 'Mensual, SAC o Todas (vacío = Todas). Dice si el concepto va en el recibo de sueldo, ' +
+  'en el del aguinaldo o en los dos.';
+const NOTA_MEJOR_REM_ = 'Solo para el SAC, y solo si querés poner a mano la mejor remuneración del semestre. ' +
+  'Vacío = el remunerativo de un mes completo con la escala del mes que se liquida.';
+
+/**
+ * Menú "Actualizar planilla (SAC y FAL)": adapta una planilla armada con una versión anterior.
+ * Agrega lo que falta y cambia los porcentajes de 5010 a 5040. No toca Empleados, Novedades ni Escalas.
+ */
+function actualizarPlanilla() {
+  const ss = libro_();
+  const ui = SpreadsheetApp.getUi();
+  const shCon = ss.getSheetByName(HOJA.CONCEPTOS);
+  const shEmp = ss.getSheetByName(HOJA.EMPRESA);
+  if (!shCon || !shEmp) {
+    ui.alert('Actualizar planilla', 'Faltan las hojas Empresa o Conceptos. Usá primero Recibos → Preparar planilla.', ui.ButtonSet.OK);
+    return;
+  }
+  const r = ui.alert('Actualizar planilla',
+    'Voy a hacer estos cambios para el SAC y el FAL:\n\n' +
+    '• Empresa: agrego la fila "Tipo de liquidación" (Mensual o SAC).\n' +
+    '• Conceptos: agrego la columna "Liquidación", los conceptos 2520 y 2525 (SAC) y el 5070 (FAL 2,5%).\n' +
+    '• Conceptos: cambio los porcentajes de 5010 (10,77% → 9,27%), 5020 (1,59% → 1,37%), 5030 (4,70% → 4,05%) ' +
+    'y 5040 (0,94% → 0,81%), y en la base de esas contribuciones la detracción pasa a ir al 50% en el SAC.\n' +
+    '• Rehago la hoja Ayuda.\n\n' +
+    'No toco Empleados, Novedades, Escalas ni Parámetros. Si algo ya está, no lo repito.\n\n¿Sigo?',
+    ui.ButtonSet.YES_NO);
+  if (r !== ui.Button.YES) return;
+
+  const hechos = [];
+  const avisos = [];
+
+  // 1. Empresa: Tipo de liquidación, después de Año
+  const empVals = shEmp.getDataRange().getValues();
+  const campos = empVals.map(function (f) { return normalizarNombre_(f[0]); });
+  if (campos.indexOf('TIPO_DE_LIQUIDACION') < 0) {
+    let fila = campos.indexOf('ANO') + 1;
+    if (fila < 1) fila = empVals.length;
+    shEmp.insertRowAfter(fila);
+    shEmp.getRange(fila + 1, 1, 1, 2).setValues([['Tipo de liquidación', 'Mensual']]);
+    validacion_(shEmp.getRange(fila + 1, 2), ['Mensual', 'SAC']);
+    shEmp.getRange(fila + 1, 1).setNote(NOTA_TIPO_LIQ_);
+    hechos.push('Empresa: agregué "Tipo de liquidación" (fila ' + (fila + 1) + '), con Mensual.');
+  }
+
+  // 2. Conceptos
+  const tabla = function () {
+    const v = shCon.getDataRange().getValues();
+    const h = v[0].map(normalizarNombre_);
+    const col = function (n) { return h.indexOf(n); };
+    return { v: v, h: h, col: col };
+  };
+  let t = tabla();
+  const faltan = ['CODIGO', 'TIPO', 'PORCENTAJE', 'BASE'].filter(function (n) { return t.col(n) < 0; });
+  if (faltan.length) {
+    ui.alert('Actualizar planilla', 'En Conceptos no encuentro las columnas: ' + faltan.join(', ') + '. No cambié los conceptos.', ui.ButtonSet.OK);
+    return;
+  }
+
+  // 2a. Columna Liquidación
+  if (t.col('LIQUIDACION') < 0) {
+    const c = t.h.length + 1;
+    shCon.getRange(1, c).setValue('Liquidación').setFontWeight('bold').setBackground('#d9d9d9').setWrap(true).setVerticalAlignment('middle');
+    shCon.getRange(1, c).setNote(NOTA_LIQUIDACION_);
+    if (t.v.length > 1) {
+      shCon.getRange(2, c, t.v.length - 1, 1).setValues(t.v.slice(1).map(function (f) {
+        return [f.every(function (x) { return x === '' || x === null; }) ? '' : liquidacionPorDefecto_(f[t.col('CODIGO')], f[t.col('TIPO')])];
+      }));
+    }
+    hechos.push('Conceptos: agregué la columna "Liquidación" (los haberes en Mensual, los aportes y contribuciones en Todas, ' +
+      'la ART fija y el seguro de vida en Mensual).');
+    t = tabla();
+  }
+
+  // Arma una fila en el orden de las columnas de la hoja
+  const filaHoja = function (datos) {
+    const k = ['CODIGO', 'DESCRIPCION', 'TIPO', 'APLICA_A', 'CANTIDAD', 'PORCENTAJE', 'BASE', 'UNIDAD',
+      'MOSTRAR_UNIDAD_Y_BASE', 'RUBRO_DEL_COSTO', 'ACTIVO'];
+    const o = {};
+    k.forEach(function (n, i) { o[n] = datos[i]; });
+    o.LIQUIDACION = liquidacionPorDefecto_(datos[0], datos[2]);
+    return t.h.map(function (n) { return o[n] !== undefined ? o[n] : ''; });
+  };
+  const filaDe = function (codigo) {
+    for (let i = 1; i < t.v.length; i++) if (claveCodigo_(t.v[i][t.col('CODIGO')]) === codigo) return i + 1;
+    return 0;
+  };
+  const insertarDespues = function (fila, datos) {
+    const tx = [t.col('CODIGO'), t.col('CANTIDAD'), t.col('PORCENTAJE'), t.col('BASE')];
+    shCon.insertRowAfter(fila);
+    tx.forEach(function (c) { if (c >= 0) shCon.getRange(fila + 1, c + 1).setNumberFormat('@'); });
+    shCon.getRange(fila + 1, 1, 1, t.h.length).setValues([filaHoja(datos)]);
+    t = tabla();
+  };
+
+  // 2b. Porcentajes de 5010 a 5040
+  const cambios = { '5010': [10.77, 9.27], '5020': [1.59, 1.37], '5030': [4.7, 4.05], '5040': [0.94, 0.81] };
+  const pctTexto = function (n) { return String(n).replace('.', ',') + '%'; };
+  Object.keys(cambios).forEach(function (cod) {
+    const fila = filaDe(cod);
+    if (!fila) return;
+    const viejo = cambios[cod][0], nuevo = cambios[cod][1];
+    const celda = shCon.getRange(fila, t.col('PORCENTAJE') + 1);
+    const v = t.v[fila - 1][t.col('PORCENTAJE')];
+    if (typeof v === 'number') {
+      if (Math.abs(v - viejo / 100) < 1e-9 || Math.abs(v - viejo) < 1e-9) {
+        celda.setValue(Math.abs(v - viejo) < 1e-9 ? nuevo : nuevo / 100);
+        hechos.push(cod + ': ' + pctTexto(viejo) + ' → ' + pctTexto(nuevo) + '.');
+      } else if (!(Math.abs(v - nuevo / 100) < 1e-9 || Math.abs(v - nuevo) < 1e-9)) {
+        avisos.push(cod + ': el porcentaje no es el que esperaba (' + v + '). Revisalo a mano: tiene que ser ' + pctTexto(nuevo) + '.');
+      }
+      return;
+    }
+    const txt = String(v);
+    const variantes = [pctTexto(viejo), String(viejo) + '%', pctTexto(viejo).replace('%', '0%'), String(viejo) + '0%']
+      .filter(function (x, i, a) { return a.indexOf(x) === i; });
+    // Busca el número viejo sin que sea parte de otro (ej. no tocar 110,77%)
+    let nuevoTxt = txt;
+    variantes.forEach(function (x) {
+      const re = new RegExp('(^|[^0-9.,])' + x.replace(/[.,%]/g, '\\$&') + '(?![0-9])', 'g');
+      nuevoTxt = nuevoTxt.replace(re, function (m, pre) { return pre + pctTexto(nuevo); });
+    });
+    if (nuevoTxt !== txt) {
+      celda.setValue(nuevoTxt);
+      hechos.push(cod + ': ' + txt + ' → ' + nuevoTxt + '.');
+    } else if (txt.replace(/\s/g, '').indexOf(pctTexto(nuevo)) < 0) {
+      avisos.push(cod + ': no encontré ' + pctTexto(viejo) + ' en el porcentaje ("' + txt + '"). Revisalo a mano: tiene que ser ' + pctTexto(nuevo) + '.');
+    }
+  });
+
+  // 2c. Base SIPA: la detracción al 50% en el SAC
+  const sinEsp = function (x) { return normalizarFormula_(x); };
+  let basesCambiadas = 0;
+  for (let i = 1; i < t.v.length; i++) {
+    if (sinEsp(t.v[i][t.col('BASE')]) === sinEsp(SIPA_VIEJA_)) {
+      shCon.getRange(i + 1, t.col('BASE') + 1).setValue(SIPA_NUEVA_);
+      basesCambiadas++;
+    }
+  }
+  if (basesCambiadas) hechos.push('Base de las contribuciones SIPA: la detracción va al 50% en el SAC (' + basesCambiadas + ' conceptos).');
+  t = tabla();
+  ['5010', '5020', '5030', '5040'].forEach(function (cod) {
+    const fila = filaDe(cod);
+    if (fila && sinEsp(t.v[fila - 1][t.col('BASE')]) !== sinEsp(SIPA_NUEVA_)) {
+      avisos.push(cod + ': la base no es la de siempre, no la cambié. Para el SAC la detracción va al 50%: "' + SIPA_NUEVA_ + '".');
+    }
+  });
+
+  // 2d. 5070 FAL, después del 5050 (o del 5040)
+  if (!filaDe('5070')) {
+    const despues = filaDe('5050') || filaDe('5040') || t.v.length;
+    insertarDespues(despues, concepto5070_());
+    hechos.push('Agregué el 5070 CONTRIBUCION FAL (2,5%), rubro Fondo de Asistencia Laboral.');
+  }
+
+  // 2e. 2520 y 2525 (SAC), antes del primer descuento
+  const sac = conceptosSac_().filter(function (f) { return !filaDe(f[0]); });
+  if (sac.length) {
+    let antes = 0;
+    for (let i = 1; i < t.v.length && !antes; i++) if (tipoConcepto_(t.v[i][t.col('TIPO')]) === 'DESC') antes = i + 1;
+    let fila = (antes || t.v.length + 1) - 1;
+    sac.forEach(function (f) { insertarDespues(fila, f); fila++; });
+    hechos.push('Agregué ' + sac.map(function (f) { return f[0]; }).join(' y ') + ' (SAC).');
+  }
+
+  // 2f. Listas desplegables
+  const ultima = Math.max(shCon.getLastRow(), 2);
+  if (t.col('LIQUIDACION') >= 0) validacion_(shCon.getRange(2, t.col('LIQUIDACION') + 1, ultima - 1, 1), LIQUIDACIONES);
+  if (t.col('RUBRO_DEL_COSTO') >= 0) {
+    validacion_(shCon.getRange(2, t.col('RUBRO_DEL_COSTO') + 1, ultima - 1, 1), RUBROS.map(function (x) { return x.nombre; }));
+  }
+
+  // 3. Ayuda
+  const ayuda = ss.getSheetByName(HOJA.AYUDA);
+  if (ayuda) ayuda.clear(); 
+  escribirAyuda_(ayuda || ss.insertSheet(HOJA.AYUDA));
+  hechos.push('Rehice la hoja Ayuda.');
+
+  ui.alert('Actualizar planilla', 'Listo.\n\n' + hechos.map(function (x) { return '• ' + x; }).join('\n') +
+    (avisos.length ? '\n\nOJO, revisá esto:\n' + avisos.map(function (x) { return '• ' + x; }).join('\n') : '') +
+    '\n\nPara el aguinaldo: en Empresa poné Tipo de liquidación = SAC y Mes = 12 (o 6).', ui.ButtonSet.OK);
+}
+
+/** Fórmula sin espacios y en mayúsculas, para comparar. */
+function normalizarFormula_(x) {
+  return String(x === null || x === undefined ? '' : x).replace(/\s/g, '').toUpperCase();
 }
 
 function crearAyuda_(ss, creadas) {
   if (ss.getSheetByName(HOJA.AYUDA)) return;
-  const sh = ss.insertSheet(HOJA.AYUDA);
-  const L = [
-    ['CÓMO SE USA CADA MES'],
-    ['1. En Empresa: cambiá el mes, la fecha de pago y los datos del último depósito de aportes.'],
-    ['2. En Novedades: cargá feriados, licencias, ausencias, etc. Lo que queda vacío vale 0.'],
-    ['3. Recibos → Calcular liquidación, y revisá la hoja Liquidación.'],
-    ['4. Recibos → Generar recibos en PDF. El PDF queda en la carpeta de Drive que dice Empresa.'],
-    ['5. Para el mes siguiente: Recibos → Limpiar novedades.'],
-    [''],
-    ['CÓMO SE CALCULA UN CONCEPTO'],
-    ['Monto = Base × Cantidad × Porcentaje (las columnas vacías no se usan). Si el monto da 0, no aparece en el recibo.'],
-    ['La Unidad del recibo muestra la Cantidad (con la letra de la columna Unidad, ej. "D") o, si no hay cantidad, el Porcentaje.'],
-    ['Aplica a: CONVENIO, SOCIO, etc. (grupos de la hoja Empleados, separados por coma). Vacío o TODOS = a todos.'],
-    ['Tipo Subtítulo: pone un título (como "COSTO DERIVADO DE CCT") arriba del concepto que sigue.'],
-    ['No empieces las fórmulas con "=": se escriben como texto.'],
-    [''],
-    ['QUÉ SE PUEDE ESCRIBIR EN CANTIDAD, PORCENTAJE Y BASE'],
-    ['Números: 30   12,5   10%   10,77%  (sin separador de miles)'],
-    ['Otro concepto, entre corchetes: [2010]  (vale su monto)'],
-    ['Cuentas: + - * / y paréntesis.  Ej.: ([2010] + [2020] + [2050] + [2060]) / 25'],
-    ['Funciones (separar con punto y coma): SI(condición; si sí; si no)   MIN(a; b)   MAX(a; b)   REDONDEAR(x; 2)   ABS(x)'],
-    ['Comparaciones: <  >  <=  >=  =  <>   Ej.: SI(HORAS < JORNADA; 3%; 0)'],
-    [''],
-    ['VARIABLES'],
-    ['REM: total remunerativo · NO_REM: total no remunerativo (con redondeo) · DESCUENTOS · BRUTO · NETO'],
-    ['HORAS: horas semanales del empleado · BASICO: básico de jornada completa de su categoría (hoja Escalas)'],
-    ['BASICO_JORNADA: BASICO × HORAS / JORNADA · VALOR_DIA: BASICO_JORNADA / DIAS_MES'],
-    ['REM_ASIGNADA: lo que figura en ese casillero del recibo (el básico prorrateado) · SUELDO_PACTADO: de la hoja Empleados'],
-    ['ANTIGUEDAD: porcentaje según la hoja Antigüedad · ANIOS: años cumplidos al fin del mes'],
-    ['DIAS_ANTES_INGRESO: si ingresó en el mes liquidado, los días anteriores al ingreso (ingreso el 13 → 12)'],
-    ['MODALIDAD: el número con que empieza la Modalidad de contratación (ej. 710) · RIFL: 1 si la modalidad es 710 (Ley 27.802), si no 0'],
-    ['Cada columna que agregues a Empleados: SI = 1, NO o vacío = 0, o el número que tenga.'],
-    ['Todos los nombres de la hoja Parámetros (JORNADA, DIAS_MES, DETRACCION, ART_FIJO, SCVO, y los que agregues).'],
-    ['Cada columna de Novedades: el título en mayúsculas, sin tildes y con _ (ej. "Días ART" → DIAS_ART). En Pierde presentismo, SI = 1.'],
-  ];
-  sh.getRange(1, 1, L.length, 1).setValues(L);
-  sh.setColumnWidth(1, 900);
-  [1, 8, 15, 22].forEach(function (r) { sh.getRange(r, 1).setFontWeight('bold').setBackground('#d9d9d9'); });
+  escribirAyuda_(ss.insertSheet(HOJA.AYUDA));
   creadas.push(HOJA.AYUDA);
+}
+
+function escribirAyuda_(sh) {
+  // Las líneas que empiezan con # son títulos.
+  const L = [
+    '# CÓMO SE USA CADA MES',
+    '1. En Empresa: cambiá el mes, la fecha de pago y los datos del último depósito de aportes.',
+    '2. En Novedades: cargá feriados, licencias, ausencias, etc. Lo que queda vacío vale 0.',
+    '3. Recibos → Calcular liquidación, y revisá la hoja Liquidación.',
+    '4. Recibos → Generar recibos en PDF. El PDF queda en la carpeta de Drive que dice Empresa.',
+    '5. Para el mes siguiente: Recibos → Limpiar novedades.',
+    '',
+    '# AGUINALDO (SAC)',
+    'En Empresa poné Tipo de liquidación = SAC y Mes = 6 (1ra cuota) o 12 (2da cuota). Después, Calcular y Generar como siempre.',
+    'Entran los conceptos que en la columna Liquidación dicen SAC o Todas. Los que dicen Mensual quedan afuera (y valen 0 si una fórmula los nombra).',
+    'El SAC es la mitad de la mejor remuneración. Si el empleado no trabajó todo el semestre, es proporcional a los días (2525).',
+    'Mejor remuneración: el remunerativo de un mes completo con la escala del mes que se liquida, sin novedades.',
+    'Si querés poner otra a mano, agregá en Novedades la columna "Mejor remuneración" y cargala (vacío = la calculada).',
+    'En el SAC la detracción de la base de contribuciones va al 50%. Vuelta a Mensual para el sueldo del mes.',
+    '',
+    '# CÓMO SE CALCULA UN CONCEPTO',
+    'Monto = Base × Cantidad × Porcentaje (las columnas vacías no se usan). Si el monto da 0, no aparece en el recibo.',
+    'La Unidad del recibo muestra la Cantidad (con la letra de la columna Unidad, ej. "D") o, si no hay cantidad, el Porcentaje.',
+    'Aplica a: CONVENIO, SOCIO, etc. (grupos de la hoja Empleados, separados por coma). Vacío o TODOS = a todos.',
+    'Liquidación: Mensual, SAC o Todas (vacío = Todas).',
+    'Tipo Subtítulo: pone un título (como "COSTO DERIVADO DE CCT") arriba del concepto que sigue.',
+    'En la Descripción, {SEMESTRE} se cambia por PRIMER o SEGUNDO según el mes.',
+    'No empieces las fórmulas con "=": se escriben como texto.',
+    '',
+    '# QUÉ SE PUEDE ESCRIBIR EN CANTIDAD, PORCENTAJE Y BASE',
+    'Números: 30   12,5   10%   10,77%  (sin separador de miles)',
+    'Otro concepto, entre corchetes: [2010]  (vale su monto)',
+    'Cuentas: + - * / y paréntesis.  Ej.: ([2010] + [2020] + [2050] + [2060]) / 25',
+    'Funciones (separar con punto y coma): SI(condición; si sí; si no)   MIN(a; b)   MAX(a; b)   REDONDEAR(x; 2)   ABS(x)',
+    'Comparaciones: <  >  <=  >=  =  <>   Ej.: SI(HORAS < JORNADA; 3%; 0)',
+    '',
+    '# VARIABLES',
+    'REM: total remunerativo · NO_REM: total no remunerativo (con redondeo) · DESCUENTOS · BRUTO · NETO',
+    'HORAS: horas semanales del empleado · BASICO: básico de jornada completa de su categoría (hoja Escalas)',
+    'BASICO_JORNADA: BASICO × HORAS / JORNADA · VALOR_DIA: BASICO_JORNADA / DIAS_MES · SUELDO_PACTADO: de la hoja Empleados',
+    'ANTIGUEDAD: porcentaje según la hoja Antigüedad · ANIOS: años cumplidos al fin del mes',
+    'DIAS_ANTES_INGRESO: si ingresó en el mes liquidado, los días anteriores al ingreso (ingreso el 13 → 12)',
+    'MODALIDAD: el número con que empieza la Modalidad de contratación (ej. 710) · RIFL: 1 si la modalidad es 710 (Ley 27.802), si no 0',
+    'MES y ANIO: los de la hoja Empresa · SAC: 1 si se liquida el aguinaldo, 0 si es el sueldo del mes',
+    'DIAS_SEMESTRE: días del semestre (181 o 182 el primero, 184 el segundo) · DIAS_SAC: días del semestre desde el ingreso',
+    'MEJOR_REMUNERACION: la de Novedades si está cargada; si no, REM_MENSUAL (remunerativo de un mes completo, escala del mes)',
+    'Cada columna que agregues a Empleados: SI = 1, NO o vacío = 0, o el número que tenga.',
+    'Todos los nombres de la hoja Parámetros (JORNADA, DIAS_MES, DETRACCION, ART_FIJO, SCVO, y los que agregues).',
+    'Cada columna de Novedades: el título en mayúsculas, sin tildes y con _ (ej. "Días ART" → DIAS_ART). En Pierde presentismo, SI = 1.',
+  ];
+  sh.getRange(1, 1, L.length, 1).setValues(L.map(function (x) { return [x.replace(/^# /, '')]; }));
+  sh.setColumnWidth(1, 900);
+  L.forEach(function (x, i) {
+    if (x.charAt(0) === '#') sh.getRange(i + 1, 1).setFontWeight('bold').setBackground('#d9d9d9');
+  });
 }

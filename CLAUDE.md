@@ -48,7 +48,9 @@ Apps Script, cola de pendientes para cargar sin señal y link de instalación
 Un solo archivo `Codigo.gs` que Ignacio pega en Extensiones → Apps Script de
 una planilla. Menú "Recibos": Preparar planilla (crea las hojas que falten con
 ejemplos; nunca pisa hojas existentes), Calcular liquidación, Generar recibos
-en PDF, Agregar empleados a Novedades, Limpiar novedades (pide confirmación).
+en PDF, Agregar empleados a Novedades, Limpiar novedades (pide confirmación),
+Actualizar planilla (SAC y FAL) (pone al día una planilla vieja; pide
+confirmación, idempotente, no toca Empleados/Novedades/Escalas/Parámetros).
 
 - Modelo: empresa gastronómica, UTHGRA CCT 389/04. Jornada completa 48 hs;
   todo se prorratea por horas semanales del empleado.
@@ -60,6 +62,14 @@ en PDF, Agregar empleados a Novedades, Limpiar novedades (pide confirmación).
   también cada columna extra de Empleados. `MODALIDAD` = número inicial de la
   modalidad de contratación; `RIFL` = 1 si es 710 (Ley 27.802: contribuciones
   5010–5040 reducidas). `DIAS_ANTES_INGRESO` prorratea el sueldo del mes de ingreso.
+- SAC: Empresa "Tipo de liquidación" = Mensual | SAC; Conceptos columna
+  "Liquidación" = Mensual | SAC | Todas (vacío = Todas). Variables `SAC`,
+  `DIAS_SEMESTRE`, `DIAS_SAC`, `MEJOR_REMUNERACION` (Novedades o, si no,
+  `REM_MENSUAL` = mes completo teórico con la escala actual). 2520 entero,
+  2525 proporcional por días; detracción al 50%; sin 5350/5400.
+- FAL (desde dic. 2026): 5010–5040 = 9,27/1,37/4,05/0,81% + 5070 FAL 2,5%
+  (rubro propio). RIFL paga FAL aparte. Se probó contra el SAC 2da cuota
+  2026 de otra empresa: igual al centavo (con la mejor remuneración cargada).
 - El motor (`liquidar_`) no toca la planilla, para poder probarlo en Node.
   Se probó contra los 21 recibos de noviembre 2026 de la empresa modelo: igual
   al centavo. **Esos datos reales (nombres, CUIL) no van al repositorio.**
@@ -67,7 +77,7 @@ en PDF, Agregar empleados a Novedades, Limpiar novedades (pide confirmación).
   html2canvas + jsPDF (cdnjs) y manda el PDF a `guardarPdf` para guardarlo en
   Drive. Sandbox sin cdnjs: probar sirviendo las librerías de npm con
   `page.route`.
-- Segunda etapa pendiente: aguinaldo, vacaciones e historial de meses.
+- Pendiente: vacaciones e historial de meses (para sacar solo la mejor remuneración).
 
 ## Reglas firmes
 
