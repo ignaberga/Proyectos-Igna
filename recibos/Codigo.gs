@@ -1666,11 +1666,25 @@ function actualizarPlanilla() {
   };
   const insertarDespues = function (fila, datos) {
     const tx = [t.col('CODIGO'), t.col('CANTIDAD'), t.col('PORCENTAJE'), t.col('BASE')];
-    shCon.insertRowAfter(fila);
+    // Si abajo hay una fila vacía (por ejemplo, de un intento anterior que se cortó), se usa esa.
+    const abajo = t.v[fila];
+    const vacia = abajo && abajo.every(function (x) { return x === '' || x === null; });
+    if (!vacia) shCon.insertRowAfter(fila);
     tx.forEach(function (c) { if (c >= 0) shCon.getRange(fila + 1, c + 1).setNumberFormat('@'); });
     shCon.getRange(fila + 1, 1, 1, t.h.length).setValues([filaHoja(datos)]);
     t = tabla();
   };
+
+  // Listas desplegables al día ANTES de agregar filas: una fila nueva copia la lista de la de arriba,
+  // y con la lista vieja no se podría escribir el rubro "Fondo de Asistencia Laboral".
+  const listas = function () {
+    const ultima = Math.max(shCon.getLastRow(), 2);
+    if (t.col('LIQUIDACION') >= 0) validacion_(shCon.getRange(2, t.col('LIQUIDACION') + 1, ultima - 1, 1), LIQUIDACIONES);
+    if (t.col('RUBRO_DEL_COSTO') >= 0) {
+      validacion_(shCon.getRange(2, t.col('RUBRO_DEL_COSTO') + 1, ultima - 1, 1), RUBROS.map(function (x) { return x.nombre; }));
+    }
+  };
+  listas();
 
   // 2b. Porcentajes de 5010 a 5040
   const cambios = { '5010': [10.77, 9.27], '5020': [1.59, 1.37], '5030': [4.7, 4.05], '5040': [0.94, 0.81] };
@@ -1732,6 +1746,13 @@ function actualizarPlanilla() {
     hechos.push('Agregué el 5070 CONTRIBUCION FAL (2,5%), rubro Fondo de Asistencia Laboral.');
   }
 
+  // Si el 5070 quedó sin rubro (un intento anterior que se cortó), se lo pone.
+  const f5070 = filaDe('5070');
+  if (f5070 && t.col('RUBRO_DEL_COSTO') >= 0 && !String(t.v[f5070 - 1][t.col('RUBRO_DEL_COSTO')]).trim()) {
+    shCon.getRange(f5070, t.col('RUBRO_DEL_COSTO') + 1).setValue('Fondo de Asistencia Laboral');
+    t = tabla();
+  }
+
   // 2e. 2520 y 2525 (SAC), antes del primer descuento
   const sac = conceptosSac_().filter(function (f) { return !filaDe(f[0]); });
   if (sac.length) {
@@ -1742,16 +1763,12 @@ function actualizarPlanilla() {
     hechos.push('Agregué ' + sac.map(function (f) { return f[0]; }).join(' y ') + ' (SAC).');
   }
 
-  // 2f. Listas desplegables
-  const ultima = Math.max(shCon.getLastRow(), 2);
-  if (t.col('LIQUIDACION') >= 0) validacion_(shCon.getRange(2, t.col('LIQUIDACION') + 1, ultima - 1, 1), LIQUIDACIONES);
-  if (t.col('RUBRO_DEL_COSTO') >= 0) {
-    validacion_(shCon.getRange(2, t.col('RUBRO_DEL_COSTO') + 1, ultima - 1, 1), RUBROS.map(function (x) { return x.nombre; }));
-  }
+  // 2f. Listas desplegables (también en las filas nuevas)
+  listas();
 
   // 3. Ayuda
   const ayuda = ss.getSheetByName(HOJA.AYUDA);
-  if (ayuda) ayuda.clear(); 
+  if (ayuda) ayuda.clear();
   escribirAyuda_(ayuda || ss.insertSheet(HOJA.AYUDA));
   hechos.push('Rehice la hoja Ayuda.');
 
