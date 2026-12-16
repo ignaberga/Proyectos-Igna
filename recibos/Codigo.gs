@@ -216,6 +216,16 @@ function fechaCelda_(v, tz) {
   return parsearFecha_(String(v));
 }
 
+/** Período "NOVIEMBRE 2026". Si Sheets convirtió lo escrito en fecha, se arma con el mes y el año. */
+function periodoCelda_(v, tz) {
+  if (v === '' || v === null || v === undefined) return '';
+  if (Object.prototype.toString.call(v) === '[object Date]') {
+    const f = fechaCelda_(v, tz);
+    return MESES[f.m - 1] + ' ' + f.y;
+  }
+  return String(v).trim().toUpperCase();
+}
+
 /** Arma el objeto de datos que necesita liquidar_() a partir de las hojas. */
 function leerDatos_() {
   const tz = libro_().getSpreadsheetTimeZone();
@@ -338,7 +348,7 @@ function leerDatos_() {
       anio: numeroCelda_(emp.ANO),
       fechaPago: fecha(emp.FECHA_DE_PAGO, 'Empresa, fecha de pago'),
       depFecha: fecha(emp.ULTIMO_DEPOSITO_FECHA, 'Empresa, fecha del último depósito'),
-      depPeriodo: String(emp.ULTIMO_DEPOSITO_PERIODO || '').trim(),
+      depPeriodo: periodoCelda_(emp.ULTIMO_DEPOSITO_PERIODO, tz),
       depBanco: String(emp.ULTIMO_DEPOSITO_BANCO || '').trim(),
       observaciones: String(emp.OBSERVACIONES || '').trim(),
       redondear: esSi_(emp.REDONDEAR_NETO_AL_PESO, true),
@@ -1384,6 +1394,7 @@ function prepararPlanilla() {
     sh.setColumnWidth(1, 200);
     sh.setColumnWidth(2, 380);
     sh.getRange('B9:B10').setNumberFormat('dd/mm/yyyy');
+    sh.getRange('B11').setNumberFormat('@');
     validacion_(sh.getRange('B8'), ['Mensual', 'SAC']);
     validacion_(sh.getRange('B14'), ['SI', 'NO']);
     sh.getRange('A8').setNote(NOTA_TIPO_LIQ_);
